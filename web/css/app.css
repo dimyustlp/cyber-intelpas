@@ -6821,14 +6821,14 @@ table.tabel tr[data-halaman]:hover td { background: var(--accent-lembut, rgba(37
      dikali seratus lalu kelompoknya diperkecil. --teks mengikuti lebar
      pandang supaya ukuran huruf di layar tetap. */
   font-family: var(--sans);
-  font-size: calc(var(--teks) * 100px);
+  font-size: calc(var(--teks) / var(--ks, 0.01) * 1px);
   font-weight: 600;
   fill: var(--ink-2);
   stroke: var(--peta-darat);
-  stroke-width: calc(var(--teks) * 28px);
+  stroke-width: calc(var(--teks) / var(--ks, 0.01) * 0.28px);
   paint-order: stroke;
   stroke-linejoin: round;
-  transform: translate(calc(var(--jari) * 170px), calc(var(--teks) * 34px));
+  transform: translate(calc(var(--jari) / var(--ks, 0.01) * 1.7px), calc(var(--teks) / var(--ks, 0.01) * 0.34px));
 }
 .peta-label text.l-kritis { fill: var(--kritis); font-weight: 700; }
 .peta-label text.l-rawan { fill: var(--tinggi); }
@@ -7017,3 +7017,59 @@ html.peta-layar-penuh, html.peta-layar-penuh body { overflow: hidden; }
   .peta-segmen { overflow-x: auto; max-width: 100%; }
 }
 .peta-koord:empty { display: none; }
+
+/* ---------------------------------------------- peta dasar (ubin luar) */
+.peta-dasar image { opacity: 0; transition: opacity 260ms ease; }
+.peta-dasar image.siap { opacity: 1; }
+/* Begitu ubin pertama tiba, garis pantai bawaan disembunyikan: garis pantai
+   1:50 juta tidak akan pernah berimpit dengan citra satelit. */
+.peta-svg.berdasar .peta-tetangga,
+.peta-svg.berdasar .peta-halo,
+.peta-svg.berdasar .peta-daratan,
+.peta-svg.berdasar .peta-jaring { display: none; }
+.peta-svg.berdasar .peta-provinsi path { stroke: #FFFFFF; stroke-opacity: 0.7; }
+.peta-svg.berdasar:not(.citra) .peta-provinsi path { stroke: #5B6B82; }
+.peta-svg.berdasar .peta-provinsi.isi path { fill-opacity: 0.62; }
+.peta-svg.berdasar .peta-titik circle { stroke: #FFFFFF; }
+.peta-svg.berdasar.mode-provinsi .peta-titik circle { stroke: #FFFFFF; }
+.peta-svg.berdasar.citra .peta-label text { fill: #FFFFFF; stroke: rgba(0, 0, 0, 0.78); }
+.peta-svg.berdasar.citra .peta-label text.l-kritis { fill: #FFB4A6; }
+.peta-svg.berdasar.citra .peta-label text.l-rawan { fill: #FFD3A8; }
+.peta-svg.berdasar:not(.citra) .peta-label text { stroke: #FFFFFF; }
+.peta-wadah.ada-dasar::before { display: none; }
+
+.peta-atribusi {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  max-width: 70%;
+  padding: 2px 6px;
+  font-size: 10px;
+  line-height: 1.3;
+  color: #33404F;
+  background: rgba(255, 255, 255, 0.72);
+  border-top-left-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.peta-wadah.ada-dasar .peta-mini { bottom: 24px; }
+.peta-wadah.ada-dasar .peta-hud { bottom: 22px; }
+.peta-dasar-gagal {
+  display: none;
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: calc(100% - 120px);
+  padding: 6px 12px;
+  border-radius: var(--r-2);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--sedang-tepi, var(--line-2));
+}
+.peta-wadah.dasar-gagal .peta-dasar-gagal { display: block; }

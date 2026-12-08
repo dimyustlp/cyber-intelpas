@@ -123,8 +123,64 @@ const JENDELA_LINIMASA = 7
 /** Lebar kepulauan dalam derajat; dipakai sebagai acuan perbesaran 1×. */
 const BENTANG = BATAS.maxLon - BATAS.minLon
 
-/** Kotak pandang tersempit, dalam derajat bujur (±220 km). */
+/** Kotak pandang tersempit tanpa peta dasar, dalam derajat bujur (±220 km). */
 const ZUM_MAKS = 2
+
+/**
+ * Peta dasar dari ubin luar (8 Desember 2026, atas permintaan pemilik sistem).
+ *
+ * Sampai tanggal itu peta ini sengaja tidak memakai ubin dari peladen mana pun.
+ * Pilihan "Polos" mempertahankan cara itu dan tetap menjadi sandaran: bila
+ * ubin tidak terjangkau dari jaringan kantor, garis pantai sendiri muncul
+ * kembali. Seluruh lapisan berasal dari satu peladen (Esri ArcGIS Online),
+ * supaya hanya satu ranah yang perlu dibuka di Content-Security-Policy.
+ *
+ * Ubin berproyeksi Web Mercator, sedangkan peta ini memakai bujur-lintang
+ * apa adanya. Setiap ubin karena itu ditempatkan pada rentang lintang
+ * sebenarnya (tepi atas dan bawahnya dihitung dari rumus Mercator), sehingga
+ * pergeserannya hanya terjadi di dalam satu ubin dan tidak terlihat.
+ */
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/'
+const PETA_DASAR = [
+  { kode: 'polos', label: 'Polos', lapis: [], ket: 'Garis pantai bawaan, tanpa sambungan ke peladen luar.' },
+  { kode: 'jalan', label: 'Jalan', lapis: ['World_Street_Map'], maks: 19,
+    atribusi: 'Peta dasar © Esri, HERE, Garmin, USGS, kontributor OpenStreetMap' },
+  { kode: 'satelit', label: 'Satelit', lapis: ['World_Imagery'], maks: 19, citra: true,
+    atribusi: 'Citra © Esri, Maxar, Earthstar Geographics' },
+  { kode: 'hibrida', label: 'Satelit + Jalan', maks: 19, citra: true,
+    lapis: ['World_Imagery', 'Reference/World_Transportation', 'Reference/World_Boundaries_and_Places'],
+    atribusi: 'Citra dan rujukan © Esri, Maxar, Earthstar Geographics, HERE, Garmin' },
+  { kode: 'topo', label: 'Topografi', lapis: ['World_Topo_Map'], maks: 19,
+    atribusi: 'Peta dasar © Esri, HERE, Garmin, FAO, NOAA, USGS' },
+  { kode: 'gelap', label: 'Gelap', lapis: ['Canvas/World_Dark_Gray_Base', 'Canvas/World_Dark_Gray_Reference'], maks: 16, citra: true,
+    atribusi: 'Peta dasar © Esri, HERE, Garmin' },
+]
+
+function petaDasar() {
+  return PETA_DASAR.find((d) => d.kode === keadaanPeta.dasar) || PETA_DASAR[0]
+}
+
+/** Dengan peta dasar, peta boleh diperbesar sampai skala jalan (±1 km). */
+function zumMaks() {
+  return petaDasar().lapis.length ? 0.008 : ZUM_MAKS
+}
+
+function dasarTersimpan() {
+  try {
+    const k = localStorage.getItem('peta-dasar')
+    if (PETA_DASAR.some((d) => d.kode === k)) return k
+  } catch { /* penyimpanan peramban tidak tersedia */ }
+  return 'jalan'
+}
+
+/* Rumus ubin Web Mercator (lon/lat dalam derajat). */
+const ubinX = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z)
+const ubinY = (lat, z) => {
+  const r = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180
+  return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z)
+}
+const lonUbin = (x, z) => (x / 2 ** z) * 360 - 180
+const latUbin = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI
 
 /** Di bawah lebar pandang ini (derajat) label nama unit mulai tampil. */
 const LEBAR_LABEL = 9
@@ -132,7 +188,7 @@ const LEBAR_LABEL = 9
 const DURASI_PINDAH = 560
 
 /** Panjang batang skala yang dianggap "bulat" oleh mata. */
-const PANJANG_SKALA = [10, 25, 50, 100, 250, 500, 1000, 2000, 4000]
+const PANJANG_SKALA = [0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 4000]
 
 const IKON_PUTAR = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>'
 const IKON_JEDA = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>'
@@ -183,6 +239,7 @@ const keadaanPeta = {
   label: true,
   linimasa: { aktif: false, hari: HARI_LINIMASA - 1, main: false },
   penuh: false,
+  dasar: dasarTersimpan(),
 }
 
 /** Waktu mekar terakhir; penggambaran ulang dasbor tidak mengulang sapuannya. */
@@ -199,18 +256,20 @@ const ASPEK = () => PANDANG_AWAL()[3] / PANDANG_AWAL()[2]
 
 /** Sebaran panas menyempit saat diperbesar, supaya tidak menutup seluruh layar. */
 function faktorPanas(lebar) {
-  return Math.max(0.22, Math.min(1, Math.sqrt(lebar / BENTANG)))
+  return Math.max(0.01, Math.min(1, Math.sqrt(lebar / BENTANG)))
 }
 
 /** Jari-jari titik untuk sebuah lebar kotak pandang. */
 function jariUntuk(lebar) {
-  return Math.max(0.022, 0.14 * Math.sqrt(lebar / BENTANG))
+  // Batas atas sebanding lebar pandang: pada skala jalan titik tetap
+  // berukuran sekitar sepuluh piksel, tidak menutupi layar.
+  return Math.min(0.14 * Math.sqrt(lebar / BENTANG), lebar * 0.012)
 }
 
 /** Mengembalikan kotak pandang ke dalam batas peta, dengan nisbah sisi tetap. */
 function dalamBatas([x, y, l]) {
   const penuh = PANDANG_AWAL()
-  const lebar = Math.min(penuh[2], Math.max(ZUM_MAKS, l))
+  const lebar = Math.min(penuh[2], Math.max(zumMaks(), l))
   const tinggi = lebar * ASPEK()
   return [
     Math.min(Math.max(x, penuh[0]), penuh[0] + penuh[2] - lebar),
@@ -462,11 +521,21 @@ function namaPendek(nama) {
     .replace(/\s+Kelas\s+[IV]+[AB]?\s+/i, ' '), 30)
 }
 
-function lapisanLabel(titik) {
+/**
+ * Skala kelompok label untuk satu lebar pandang, dibulatkan ke pangkat sepuluh.
+ * Chrome menggambar huruf berukuran jauh di bawah satu satuan dengan rusak,
+ * jadi koordinat label dibagi skala ini dan kelompoknya diperkecil kembali.
+ */
+function skalaLabel(lebar) {
+  return 10 ** Math.floor(Math.log10(Math.max(1e-6, lebar * 0.017)))
+}
+
+function lapisanLabel(titik, k = skalaLabel(keadaanPeta.pandang[2])) {
   if (!keadaanPeta.label) return ''
   const pakai = titik.filter((u) => u.inti.length || ['kritis', 'rawan'].includes(u.tingkat.kode))
   return pakai.map((u) => `
-    <text x="${(u.lon * 100).toFixed(2)}" y="${(-u.lat * 100).toFixed(2)}" class="l-${u.tingkat.kode}">${amankan(namaPendek(u.nama))}</text>`).join('')
+    <text x="${(u.lon / k).toFixed(3)}" y="${(-u.lat / k).toFixed(3)}" data-lon="${u.lon}" data-lat="${u.lat}"
+          class="l-${u.tingkat.kode}">${amankan(namaPendek(u.nama))}</text>`).join('')
 }
 
 /** SVG lengkap. Lintang dibalik tandanya, bukan lewat transformasi kelompok. */
@@ -477,9 +546,9 @@ function svgPeta(titik) {
   const dipilih = keadaanPeta.dipilih ? titik.find((u) => u.nama === keadaanPeta.dipilih) : null
 
   return `
-    <svg class="peta-svg mode-${keadaanPeta.lapisan}${l < LEBAR_LABEL ? ' dekat' : ''}"
+    <svg class="peta-svg mode-${keadaanPeta.lapisan}${l < LEBAR_LABEL ? ' dekat' : ''}${petaDasar().citra ? ' citra' : ''}"
          viewBox="${x} ${y} ${l} ${t}" role="img"
-         style="--jari:${jari.toFixed(4)};--teks:${(l * 0.017).toFixed(5)};--pf:${faktorPanas(l).toFixed(3)}"
+         style="--jari:${jari.toFixed(4)};--teks:${(l * 0.017).toPrecision(4)};--ks:${skalaLabel(l)};--pf:${faktorPanas(l).toFixed(3)}"
          aria-label="Peta sebaran ${angka(titik.length)} unit pemasyarakatan di Indonesia"
          preserveAspectRatio="xMidYMid meet">
       <defs>
@@ -489,6 +558,7 @@ function svgPeta(titik) {
           <stop offset="100%" class="panas-3"/>
         </radialGradient>
       </defs>
+      <g class="peta-dasar" aria-hidden="true"></g>
       <g class="peta-jaring" aria-hidden="true">${jaring()}</g>
       <g class="peta-tetangga">${TETANGGA.map((d) => `<path d="${balik(d)}"/>`).join('')}</g>
       <g class="peta-halo" aria-hidden="true">${DARATAN.map((d) => `<path d="${balik(d)}"/>`).join('')}</g>
@@ -498,7 +568,7 @@ function svgPeta(titik) {
       <g class="peta-denyut" aria-hidden="true">${lapisanDenyut(titik, jari)}</g>
       <g class="peta-baru" aria-hidden="true">${lapisanBaru(titik, jari)}</g>
       <g class="peta-titik${mekar ? ' mekar' : ''}">${lapisanTitik(titik, jari, mekar)}</g>
-      <g class="peta-label" aria-hidden="true" transform="scale(0.01)">${lapisanLabel(titik)}</g>
+      <g class="peta-label" aria-hidden="true" transform="scale(${skalaLabel(l)})">${lapisanLabel(titik, skalaLabel(l))}</g>
       <g class="peta-pilih" aria-hidden="true">${cincin(dipilih)}</g>
     </svg>`
 }
@@ -648,11 +718,12 @@ function bilahLinimasa(hist) {
 
 /** Panel samping: pencarian, unit, provinsi, atau ringkasan. */
 function panelSamping(titik) {
-  const kata = keadaanPeta.cari.trim()
-  if (kata) return panelCari(titik, kata)
-
+  // Unit yang ditekan dari hasil pencarian langsung dibuka.
   const dipilih = keadaanPeta.dipilih ? titik.find((u) => u.nama === keadaanPeta.dipilih) : null
   if (dipilih) return panelUnit(dipilih)
+
+  const kata = keadaanPeta.cari.trim()
+  if (kata) return panelCari(titik, kata)
   if (keadaanPeta.provinsi) return panelProvinsi(titik, keadaanPeta.provinsi)
   return panelRingkasan(titik)
 }
@@ -918,7 +989,18 @@ async function unduhPng(svg, judul) {
     k.removeAttribute('class')
     k.removeAttribute('style')
   })
-  klon.querySelectorAll('.peta-denyut, .peta-baru').forEach((g) => g.remove())
+  klon.querySelectorAll('.peta-denyut, .peta-baru, .peta-dasar').forEach((g) => g.remove())
+
+  // Ubin peta dasar tidak ikut termuat bila SVG dijadikan gambar (SVG sebagai
+  // gambar tidak boleh mengambil berkas luar), jadi ubin digambar langsung ke
+  // kanvas lebih dulu, lalu SVG di atasnya.
+  const ubinTampil = svg.classList.contains('berdasar')
+    ? [...svg.querySelectorAll('.peta-dasar image.siap')].map((el) => ({
+      url: el.getAttribute('href'),
+      x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y')),
+      w: Number(el.getAttribute('width')), h: Number(el.getAttribute('height')),
+    }))
+    : []
 
   const [x, y, l, t] = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number)
   const lebarPx = 2400
@@ -930,7 +1012,7 @@ async function unduhPng(svg, judul) {
   const laut = getComputedStyle(svg.closest('.peta-wadah')).getPropertyValue('--peta-laut').trim() || '#DCE8F4'
   const latar = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   Object.entries({ x, y, width: l, height: t, fill: laut }).forEach(([a, v]) => latar.setAttribute(a, String(v)))
-  klon.insertBefore(latar, klon.firstChild)
+  if (!ubinTampil.length) klon.insertBefore(latar, klon.firstChild)
 
   const teks = new XMLSerializer().serializeToString(klon)
   const url = URL.createObjectURL(new Blob([teks], { type: 'image/svg+xml;charset=utf-8' }))
@@ -955,9 +1037,42 @@ async function unduhPng(svg, judul) {
     c.fillStyle = gelapNya ? '#A9B4C8' : '#51607A'
     const stempel = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short' }).format(new Date())
     c.fillText(`Dicetak ${stempel} · Rentang ${teksJendela()} · Lapisan ${LAPISAN.find((x) => x.kode === keadaanPeta.lapisan)?.label}`, 48, 102)
+    if (ubinTampil.length) {
+      c.save()
+      c.beginPath()
+      c.rect(0, kop, lebarPx, tinggiPx)
+      c.clip()
+      c.fillStyle = laut
+      c.fillRect(0, kop, lebarPx, tinggiPx)
+      const hasil = await Promise.allSettled(ubinTampil.map(async (u) => {
+        const r = await fetch(u.url, { mode: 'cors' })
+        if (!r.ok) throw new Error(String(r.status))
+        const alamat = URL.createObjectURL(await r.blob())
+        try {
+          const bmp = await new Promise((ok, gagal) => {
+            const i = new Image()
+            i.onload = () => ok(i)
+            i.onerror = () => gagal(new Error('ubin'))
+            i.src = alamat
+          })
+          return { ...u, bmp, alamat }
+        } catch (e) { URL.revokeObjectURL(alamat); throw e }
+      }))
+      let gagal = 0
+      for (const h of hasil) {
+        if (h.status !== 'fulfilled') { gagal += 1; continue }
+        const u = h.value
+        c.drawImage(u.bmp, ((u.x - x) / l) * lebarPx, kop + ((u.y - y) / t) * tinggiPx,
+          (u.w / l) * lebarPx, (u.h / t) * tinggiPx)
+        URL.revokeObjectURL(u.alamat)
+      }
+      c.restore()
+      if (gagal === hasil.length) roti('Peta dasar tidak bisa ikut disimpan; gambar memuat titik dan garis saja.', 'sedang', 6000)
+    }
     c.drawImage(img, 0, kop, lebarPx, tinggiPx)
     c.font = '400 22px "Plus Jakarta Sans", system-ui, sans-serif'
-    c.fillText('Trans-Siber PAS · Direktorat Pengamanan dan Intelijen. Titik = letak wilayah unit, bukan alamat gedung.', 48, kop + tinggiPx + 40)
+    const atribusi = ubinTampil.length ? ` · ${petaDasar().atribusi}` : ''
+    c.fillText(`Trans-Siber PAS · Direktorat Pengamanan dan Intelijen. Titik = letak wilayah unit, bukan alamat gedung${atribusi}`, 48, kop + tinggiPx + 40)
     const blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/png'))
     if (!blob) throw new Error('Peramban menolak menyusun berkas PNG.')
     const a = document.createElement('a')
@@ -996,6 +1111,115 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
   let baruDiseret = false
 
   const svgnya = () => isi.querySelector('.peta-svg')
+
+  /* ------------------------------------------------------- peta dasar */
+
+  let ubin = { peta: new Map(), z: null, berhasil: 0, gagal: 0, jeda: null, sapu: null }
+
+  function aturUlangUbin() {
+    clearTimeout(ubin.jeda)
+    clearTimeout(ubin.sapu)
+    ubin = { peta: new Map(), z: null, berhasil: 0, gagal: 0, jeda: null, sapu: null }
+  }
+
+  function rencanaUbin() {
+    if (!petaDasar().lapis.length) return
+    clearTimeout(ubin.jeda)
+    ubin.jeda = setTimeout(muatUbin, 90)
+  }
+
+  /** Menandai peta dasar terjangkau atau tidak; garis pantai bawaan muncul lagi bila tidak. */
+  function tandaiDasar() {
+    const svg = svgnya()
+    const wadah = isi.querySelector('.peta-wadah')
+    if (!svg || !wadah) return
+    const gagalTotal = ubin.gagal >= 4 && ubin.berhasil === 0
+    svg.classList.toggle('berdasar', ubin.berhasil > 0)
+    wadah.classList.toggle('dasar-gagal', gagalTotal)
+  }
+
+  function muatUbin() {
+    const def = petaDasar()
+    const svg = svgnya()
+    const g = svg?.querySelector('.peta-dasar')
+    if (!g || !def.lapis.length || !isi.isConnected) return
+
+    const [x, y, l, t] = keadaanPeta.pandang
+    const ctm = svg.getScreenCTM()
+    const pxPerDerajat = ctm && ctm.a ? ctm.a : svg.getBoundingClientRect().width / l
+    if (!pxPerDerajat) return
+    const dpr = Math.min(2, globalThis.devicePixelRatio || 1)
+
+    let z = Math.ceil(Math.log2((pxPerDerajat * dpr * 360) / 256))
+    z = Math.max(3, Math.min(def.maks, z))
+    let rentang
+    for (;;) {
+      const n = 2 ** z
+      rentang = {
+        x0: Math.max(0, ubinX(x, z)), x1: Math.min(n - 1, ubinX(x + l, z)),
+        y0: Math.max(0, ubinY(-y, z)), y1: Math.min(n - 1, ubinY(-(y + t), z)),
+      }
+      const jumlah = (rentang.x1 - rentang.x0 + 1) * (rentang.y1 - rentang.y0 + 1)
+      if (jumlah <= 90 || z <= 3) break
+      z -= 1
+    }
+
+    const perlu = new Set()
+    const ns = 'http://www.w3.org/2000/svg'
+    let menunggu = 0
+    for (let ty = rentang.y0; ty <= rentang.y1; ty++) {
+      const latAtas = latUbin(ty, z)
+      const latBawah = latUbin(ty + 1, z)
+      for (let tx = rentang.x0; tx <= rentang.x1; tx++) {
+        const lonKiri = lonUbin(tx, z)
+        const lebar = 360 / 2 ** z
+        def.lapis.forEach((lapis, li) => {
+          const kunci = `${li}/${z}/${tx}/${ty}`
+          perlu.add(kunci)
+          if (ubin.peta.has(kunci)) return
+          const el = document.createElementNS(ns, 'image')
+          // Sedikit tumpang tindih supaya sambungan antarubin tidak berkilat.
+          const tumpang = lebar * 0.004
+          el.setAttribute('x', String(lonKiri - tumpang / 2))
+          el.setAttribute('y', String(-latAtas - tumpang / 2))
+          el.setAttribute('width', String(lebar + tumpang))
+          el.setAttribute('height', String(latAtas - latBawah + tumpang))
+          el.setAttribute('preserveAspectRatio', 'none')
+          el.setAttribute('crossorigin', 'anonymous')
+          el.dataset.z = String(z)
+          el.dataset.li = String(li)
+          el.classList.add('ubin')
+          menunggu += 1
+          el.addEventListener('load', () => {
+            el.classList.add('siap')
+            if (li === 0) { ubin.berhasil += 1; tandaiDasar() }
+          }, { once: true })
+          el.addEventListener('error', () => {
+            el.remove()
+            ubin.peta.delete(kunci)
+            if (li === 0) { ubin.gagal += 1; tandaiDasar() }
+          }, { once: true })
+          el.setAttribute('href', `${ESRI}${lapis}/MapServer/tile/${z}/${ty}/${tx}`)
+          g.appendChild(el)
+          ubin.peta.set(kunci, el)
+        })
+      }
+    }
+
+    // Ubin tingkat lain tetap menjadi alas sampai ubin baru selesai dimuat,
+    // supaya memperbesar tidak memperlihatkan laut kosong sesaat.
+    const sapu = () => {
+      for (const [kunci, el] of ubin.peta) {
+        if (perlu.has(kunci)) continue
+        el.remove()
+        ubin.peta.delete(kunci)
+      }
+    }
+    clearTimeout(ubin.sapu)
+    if (z === ubin.z) sapu()
+    else ubin.sapu = setTimeout(sapu, menunggu ? 1800 : 0)
+    ubin.z = z
+  }
 
   function hitungTitik() {
     const berita = beritaDalamJendela(keadaan.berita || [])
@@ -1070,6 +1294,12 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
             ${tombolSegmen(LAPISAN, keadaanPeta.lapisan, 'data-lapisan')}
           </div>
 
+          <select class="pilihan" data-saring="dasar" aria-label="Peta dasar"
+                  style="width:auto;min-width:160px" title="Peta dasar: satelit, jalan, topografi">
+            ${PETA_DASAR.map((d) =>
+              `<option value="${d.kode}"${d.kode === keadaanPeta.dasar ? ' selected' : ''}>Peta dasar: ${amankan(d.label)}</option>`).join('')}
+          </select>
+
           <select class="pilihan" data-saring="metrik" aria-label="Ukuran yang dipetakan"
                   style="width:auto;min-width:210px">
             ${Object.entries(METRIK).map(([k, v]) =>
@@ -1096,7 +1326,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
           ${kartu({
             rapat: true,
             isi: `
-              <div class="peta-wadah${keadaanPeta.penuh ? ' penuh' : ''}" id="peta-wadah" tabindex="0"
+              <div class="peta-wadah${keadaanPeta.penuh ? ' penuh' : ''}${petaDasar().lapis.length ? ' ada-dasar' : ''}" id="peta-wadah" tabindex="0"
                    aria-label="Peta yang dapat digeser dan diperbesar. Tombol panah menggeser, tambah dan kurang memperbesar, angka nol mengembalikan pandangan ke seluruh Indonesia.">
                 ${svgPeta(tampil)}
 
@@ -1129,6 +1359,10 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
 
                 <div class="peta-tip" hidden></div>
 
+                ${petaDasar().lapis.length ? `
+                  <div class="peta-atribusi">${amankan(petaDasar().atribusi)}</div>
+                  <div class="peta-dasar-gagal" role="status">Peta dasar tidak terjangkau dari jaringan ini. Ditampilkan garis pantai bawaan.</div>` : ''}
+
                 <p class="peta-petunjuk" aria-hidden="true">
                   Tahan <kbd>Ctrl</kbd> sambil memutar roda untuk memperbesar peta
                 </p>
@@ -1157,6 +1391,9 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
     perbaruiHud()
     perbaruiMini()
     perbaruiCincin()
+    aturUlangUbin()
+    // Ukuran layar baru pasti sesudah tata letak selesai.
+    requestAnimationFrame(() => muatUbin())
   }
 
   /**
@@ -1215,11 +1452,23 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
     if (!svg) return
     svg.setAttribute('viewBox', pandang.map((n) => n.toFixed(4)).join(' '))
     svg.style.setProperty('--jari', jariUntuk(pandang[2]).toFixed(4))
-    svg.style.setProperty('--teks', (pandang[2] * 0.017).toFixed(5))
+    svg.style.setProperty('--teks', (pandang[2] * 0.017).toPrecision(4))
+    const k = skalaLabel(pandang[2])
+    const gl = svg.querySelector('.peta-label')
+    if (gl && gl.dataset.k !== String(k)) {
+      gl.dataset.k = String(k)
+      svg.style.setProperty('--ks', String(k))
+      gl.setAttribute('transform', `scale(${k})`)
+      for (const t of gl.querySelectorAll('text')) {
+        t.setAttribute('x', (Number(t.dataset.lon) / k).toFixed(3))
+        t.setAttribute('y', (-Number(t.dataset.lat) / k).toFixed(3))
+      }
+    }
     svg.style.setProperty('--pf', faktorPanas(pandang[2]).toFixed(3))
     svg.classList.toggle('dekat', pandang[2] < LEBAR_LABEL)
     perbaruiHud()
     perbaruiMini()
+    rencanaUbin()
   }
 
   /** Menyalin jari-jari ke atribut r untuk peramban tanpa properti CSS r. */
@@ -1269,7 +1518,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
 
   function zumDi(faktor, jangkar) {
     const [x, y, l, t] = keadaanPeta.pandang
-    const lebar = Math.min(PANDANG_AWAL()[2], Math.max(ZUM_MAKS, l * faktor))
+    const lebar = Math.min(PANDANG_AWAL()[2], Math.max(zumMaks(), l * faktor))
     const tinggi = lebar * ASPEK()
     const titik = jangkar || [x + l / 2, y + t / 2]
     return dalamBatas([
@@ -1315,7 +1564,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
     const km = PANJANG_SKALA.reduce((a, b) => (Math.abs(b - incar) < Math.abs(a - incar) ? b : a))
 
     wadah.querySelector('.peta-skala-batang').style.width = `${(km / kmPerPx).toFixed(1)}px`
-    wadah.querySelector('.peta-skala-teks').textContent = `${angka(km)} km`
+    wadah.querySelector('.peta-skala-teks').textContent = km < 1 ? `${angka(km * 1000)} m` : `${angka(km)} km`
     wadah.querySelector('.peta-zum b').textContent =
       `${(BENTANG / l).toFixed(1).replace('.', ',')}×`
   }
@@ -1506,7 +1755,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
         const jarak = Math.hypot(a.x - b.x, a.y - b.y)
         if (!jarak || !cubit.jarak) return
         const l = cubit.pandang[2]
-        const lebar = Math.min(PANDANG_AWAL()[2], Math.max(ZUM_MAKS, l * (cubit.jarak / jarak)))
+        const lebar = Math.min(PANDANG_AWAL()[2], Math.max(zumMaks(), l * (cubit.jarak / jarak)))
         const j = cubit.jangkar || [cubit.pandang[0] + l / 2, cubit.pandang[1] + cubit.pandang[3] / 2]
         terapkanPandang(dalamBatas([
           j[0] - (j[0] - cubit.pandang[0]) * (lebar / l),
@@ -1607,7 +1856,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
 
     if (globalThis.ResizeObserver) {
       pengamatUkuran?.disconnect()
-      pengamatUkuran = new ResizeObserver(() => perbaruiHud())
+      pengamatUkuran = new ResizeObserver(() => { perbaruiHud(); rencanaUbin() })
       pengamatUkuran.observe(wadah)
     }
   }
@@ -1643,6 +1892,13 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
     const bidang = ev.target.dataset.saring
     if (!bidang || !(bidang in keadaanPeta)) return
     keadaanPeta[bidang] = ev.target.value
+    if (bidang === 'dasar') {
+      try { localStorage.setItem('peta-dasar', ev.target.value) } catch { /* abaikan */ }
+      // Tanpa peta dasar, pandang yang terlalu dekat dikembalikan ke batas lama.
+      keadaanPeta.pandang = dalamBatas(keadaanPeta.pandang)
+      gambar()
+      return
+    }
     if (bidang !== 'metrik') { keadaanPeta.dipilih = null; keadaanPeta.provinsi = null }
 
     const tujuan = bidang === 'kanwil'
@@ -1727,7 +1983,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
       pindahPandang(PANDANG_AWAL())
     } else if (aksi === 'zum-unit') {
       const u = tampil.find((x) => x.nama === keadaanPeta.dipilih)
-      if (u) pindahPandang(pandangDiTitik(u.lon, -u.lat, 2.6))
+      if (u) pindahPandang(pandangDiTitik(u.lon, -u.lat, petaDasar().lapis.length ? 0.12 : 2.6))
     } else if (aksi === 'hanya-bermasalah') {
       keadaanPeta.hanyaBermasalah = !keadaanPeta.hanyaBermasalah
       gambar()

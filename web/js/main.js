@@ -1076,7 +1076,7 @@ const TARIK_SEREMPAK = 2
  * — pembacanya menyimpulkan sistem salah hitung, dan ia tidak keliru menduga
  * begitu.
  */
-async function muatBerita() {
+async function muatBerita({ sesudahPertama } = {}) {
   const { ambil } = await import('./lib/api.js')
   keadaan.terpotong = false
 
@@ -1123,6 +1123,10 @@ async function muatBerita() {
   const pertama = await tarik(0)
   const kumpulan = [...pertama]
   if (pertama.length < UKURAN_TARIK) return kumpulan
+
+  // Arsip lebih panjang dari satu halaman: layar boleh berdiri lebih dulu
+  // dengan halaman terbaru, sementara sisanya menyusul di belakang.
+  sesudahPertama?.(tanpaKembar(kumpulan))
 
   for (let dari = UKURAN_TARIK; dari < BATAS_TARIK; dari += UKURAN_TARIK * TARIK_SEREMPAK) {
     const awal = []
@@ -1235,33 +1239,7 @@ async function segarkan() {
       perubahan_persen: 8, sinkron_jeda_menit: 3, baris_jeda_jam: 2, sinkron_gagal_sehari: 0,
     }
   } else {
-    try {
-      keadaan.berita = await muatBerita()
-      keadaan.galatMuat = null
-    } catch (galat) {
-      /*
-         Kegagalan memuat TIDAK sama dengan arsip kosong, dan layar harus bisa
-         membedakannya. Habis waktu (57014) diterjemahkan tersendiri: kalimat
-         mentahnya, "canceling statement due to statement timeout", terbaca
-         sebagai sistem rusak padahal yang terjadi hanya kueri yang lambat.
-      */
-      const kode = galat?.rinci?.code
-      keadaan.galatMuat = kode === '57014'
-        ? 'Peladen terlalu lama menjawab, sehingga penarikan berita dihentikan. Coba muat ulang beberapa saat lagi; bila terus berulang, laporkan ke administrator pusat.'
-        : pesanRamah(galat)
-      roti(keadaan.galatMuat, 'kritis', 6000)
-      keadaan.berita = []
-    }
-
-    // Kesehatan aliran data ditanyakan terpisah, dan kegagalannya tidak boleh
-    // menjatuhkan seluruh layar. Kalau pemeriksaan ini tidak bisa dijalankan,
-    // yang hilang hanyalah satu bilah peringatan — bukan dasbornya.
-    try {
-      const { panggilFungsi } = await import('./lib/api.js')
-      keadaan.kesehatan = await panggilFungsi('kesehatan_asupan')
-    } catch {
-      keadaan.kesehatan = null
-    }
+    return segarkanBertahap()
   }
 
   // Berita di luar lingkup tetap tersimpan dan tetap bisa ditelaah di Pusat
@@ -1271,6 +1249,124 @@ async function segarkan() {
   hitungUlang()
   gambar()
   hitungPenangananLencana()
+}
+
+/*
+   Memuat arsip secara bertahap.
+
+   Sampai 8 Desember 2026 layar pertama sesudah masuk menunggu SELURUH arsip
+   (sampai 12.000 baris, dua puluh empat permintaan) sebelum satu angka pun
+   tergambar. Di pusat itu berarti puluhan detik menatap layar nyala. Sekarang
+   layar berdiri begitu halaman terbaru (500 baris) tiba; sisanya ditarik di
+   belakang, dan halaman data digambar ulang sekali ketika arsip lengkap.
+   Pemeriksaan kesehatan aliran ditanyakan bersamaan, tidak lagi sesudahnya.
+*/
+let generasiMuat = 0
+
+/** Halaman yang isinya murni turunan arsip dan aman digambar ulang. */
+const HALAMAN_DATA = new Set([
+  'dasbor', 'briefing', 'berita', 'peringatan', 'negatif', 'positif', 'laporan',
+  'analisis', 'tren', 'narasi', 'jaringan', 'profil-media', 'komando', 'ruang',
+  'deteksi-lonjakan', 'analisis-berita', 'analisis-tindak', 'kanwil-dasbor',
+  'upt-dasbor', 'wilayah-berita', 'kanwil-riwayat', 'wilayah-unit',
+])
+
+function pitaArsip(nyala) {
+  let pita = document.getElementById('pita-arsip')
+  if (!nyala) { pita?.remove(); return }
+  if (pita) return
+  pita = document.createElement('div')
+  pita.id = 'pita-arsip'
+  pita.setAttribute('role', 'status')
+  pita.innerHTML = '<span class="pita-arsip-putar" aria-hidden="true"></span>'
+    + 'Menyusun arsip lengkap\u2026 angka akan diperbarui sebentar lagi.'
+  document.body.appendChild(pita)
+}
+
+function sedangMengisi() {
+  const el = document.activeElement
+  return Boolean(el && akar.contains(el) && el.matches('input, textarea, select, [contenteditable="true"]'))
+}
+
+async function ambilKesehatan() {
+  try {
+    const { panggilFungsi } = await import('./lib/api.js')
+    return await panggilFungsi('kesehatan_asupan')
+  } catch {
+    return null
+  }
+}
+
+function segarkanBertahap() {
+  const generasi = ++generasiMuat
+  const masihBerlaku = () => generasi === generasiMuat
+  const kesehatan = ambilKesehatan()
+  const tunda = (ms) => new Promise((r) => setTimeout(() => r(undefined), ms))
+
+  return new Promise((selesai) => {
+    let tampil = false
+    const tampilkan = () => {
+      if (tampil) return
+      tampil = true
+      hitungUlang()
+      gambar()
+      hitungPenangananLencana()
+      selesai()
+    }
+
+    muatBerita({
+      sesudahPertama: async (pertama) => {
+        if (!masihBerlaku()) return
+        keadaan.berita = pertama
+        keadaan.galatMuat = null
+        keadaan.memuatSisa = true
+        // Kesehatan aliran ditunggu sebentar saja; bilahnya menyusul bila lambat.
+        const k = await Promise.race([kesehatan, tunda(1200)])
+        if (k !== undefined) keadaan.kesehatan = k
+        if (!masihBerlaku()) return
+        pitaArsip(true)
+        tampilkan()
+      },
+    })
+      .then((semua) => {
+        if (!masihBerlaku()) return
+        keadaan.berita = semua
+        keadaan.galatMuat = null
+      })
+      .catch((galat) => {
+        if (!masihBerlaku()) return
+        /*
+           Kegagalan memuat TIDAK sama dengan arsip kosong, dan layar harus bisa
+           membedakannya. Habis waktu (57014) diterjemahkan tersendiri: kalimat
+           mentahnya, "canceling statement due to statement timeout", terbaca
+           sebagai sistem rusak padahal yang terjadi hanya kueri yang lambat.
+        */
+        const kode = galat?.rinci?.code
+        keadaan.galatMuat = kode === '57014'
+          ? 'Peladen terlalu lama menjawab, sehingga penarikan berita dihentikan. Coba muat ulang beberapa saat lagi; bila terus berulang, laporkan ke administrator pusat.'
+          : pesanRamah(galat)
+        roti(keadaan.galatMuat, 'kritis', 6000)
+        if (!tampil) keadaan.berita = []
+      })
+      .finally(async () => {
+        if (!masihBerlaku()) return
+        keadaan.memuatSisa = false
+        pitaArsip(false)
+        keadaan.kesehatan = await kesehatan
+        if (!masihBerlaku()) return
+        if (!tampil) { tampilkan(); return }
+
+        // Arsip lengkap tiba sesudah layar berdiri.
+        hitungUlang()
+        globalThis.dispatchEvent(new CustomEvent('arsip-diperbarui'))
+        if (HALAMAN_DATA.has(keadaan.halaman) && !sedangMengisi()) {
+          gambar()
+        } else {
+          const nav = document.querySelector('.nav')
+          if (nav && keadaan.profil) nav.innerHTML = daftarMenu(keadaan.profil.role)
+        }
+      })
+  })
 }
 
 async function mulaiSesi(profil, { baruMasuk = false } = {}) {

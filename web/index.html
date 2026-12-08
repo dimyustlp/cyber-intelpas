@@ -49,6 +49,34 @@
 -->
 <link rel="preload" href="fonts/plus-jakarta-sans-v12-latin-variabel.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-mono-v20-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+<!--
+   Seluruh modul inti diumumkan sekaligus di kepala halaman (8 Desember 2026).
+   Tanpa daftar ini peramban baru tahu modul berikutnya setelah modul
+   sebelumnya selesai diunduh dan dibaca: enam sampai tujuh perjalanan
+   bolak-balik berurutan sebelum layar masuk muncul, dan itu yang terasa
+   sebagai "lama loading" di jaringan seluler. Daftarnya disusun
+   tools/susun-modulepreload.mjs; tambahkan modul baru di sana.
+-->
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/lib/konfig.js">
+<link rel="modulepreload" href="js/lib/api.js">
+<link rel="modulepreload" href="js/lib/peran.js">
+<link rel="modulepreload" href="js/lib/hitung.js">
+<link rel="modulepreload" href="js/lib/sentimen.js">
+<link rel="modulepreload" href="js/lib/format.js">
+<link rel="modulepreload" href="js/lib/unit-terpetakan.js">
+<link rel="modulepreload" href="js/lib/ikon.js">
+<link rel="modulepreload" href="js/ui/komponen.js">
+<link rel="modulepreload" href="js/ui/detail-daerah.js">
+<link rel="modulepreload" href="js/lib/gerak.js">
+<link rel="modulepreload" href="js/ui/ambien.js">
+<link rel="modulepreload" href="js/ui/palet.js">
+<link rel="modulepreload" href="js/ui/nyala.js">
+<link rel="modulepreload" href="js/ui/pengingat-alur.js">
+<link rel="modulepreload" href="js/lib/panduan.js">
+<link rel="modulepreload" href="js/pages/masuk.js">
+<link rel="modulepreload" href="js/ui/koridor.js">
+<link rel="modulepreload" href="js/pages/belum-siap.js">
 <link rel="stylesheet" href="css/huruf.css">
 <link rel="stylesheet" href="css/app.css">
 

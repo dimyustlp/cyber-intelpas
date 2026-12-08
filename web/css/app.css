@@ -6718,3 +6718,302 @@ table.tabel tr[data-halaman]:hover td { background: var(--accent-lembut, rgba(37
 .laporan-dl dt { color: var(--ink-3); }
 .laporan-dl dd { margin: 0; }
 @media (max-width: 560px) { .laporan-dl { grid-template-columns: 1fr; } .laporan-dl dd { margin-bottom: 6px; } }
+
+/* ------------------------------------------------ pita arsip sedang disusun
+   Tampil selama sisa arsip berita ditarik di belakang layar sesudah layar
+   pertama berdiri (main.js, segarkanBertahap). */
+#pita-arsip {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+  z-index: 60; display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px; border-radius: 999px; font-size: 13px;
+  color: var(--ink-2); background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--line-2); box-shadow: var(--bayang-2);
+  backdrop-filter: blur(8px); max-width: calc(100vw - 32px);
+}
+.pita-arsip-putar {
+  width: 14px; height: 14px; flex: none; border-radius: 50%;
+  border: 2px solid var(--line-2); border-top-color: var(--accent-2);
+  animation: pita-arsip-putar 0.8s linear infinite;
+}
+@keyframes pita-arsip-putar { to { transform: rotate(360deg); } }
+
+/* ==========================================================================
+   Peta sebaran — peningkatan 8 Desember 2026: lapisan, linimasa, peta mini,
+   batas provinsi, label, layar penuh. Dibaca bersama aturan .peta-* di atas.
+   ========================================================================== */
+
+.peta-titik circle {
+  r: calc(var(--jari) * var(--skala, 1) * 1px);
+  stroke-width: calc(var(--jari) * 0.28px);
+}
+.peta-svg.mode-gelembung .peta-titik circle { --pekat: 0.62; }
+.peta-svg.mode-gelembung .peta-titik circle.t-sepi { --pekat: 0.3; }
+.peta-svg.mode-panas .peta-titik circle { --pekat: 0.85; }
+.peta-svg.mode-panas .peta-titik circle.t-sepi { --pekat: 0.18; }
+.peta-svg.mode-provinsi .peta-titik circle { --pekat: 0.8; r: calc(var(--jari) * 0.72px); }
+
+/* Batas dan isi provinsi */
+.peta-provinsi path {
+  fill: none;
+  stroke: var(--peta-tepi);
+  stroke-opacity: 0.55;
+  stroke-width: 0.6;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.peta-provinsi.isi path {
+  stroke-dasharray: none;
+  stroke-opacity: 0.9;
+  stroke: var(--peta-darat);
+  stroke-width: 0.9;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: fill 380ms ease, filter 160ms ease;
+}
+.peta-provinsi.isi path:hover { filter: brightness(0.93) saturate(1.15); }
+.peta-provinsi path.terpilih { stroke: var(--ink); stroke-opacity: 1; stroke-width: 2; stroke-dasharray: none; }
+
+/* Panas */
+.peta-panas { mix-blend-mode: multiply; pointer-events: none; }
+.peta-panas circle { r: calc(var(--pr) * var(--pf, 1) * 1px); transition: fill-opacity 300ms ease; }
+.peta-svg .panas-1 { stop-color: #D7261A; stop-opacity: 0.95; }
+.peta-svg .panas-2 { stop-color: #F2913A; stop-opacity: 0.55; }
+.peta-svg .panas-3 { stop-color: #F9D56E; stop-opacity: 0; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="terang"]) .peta-panas { mix-blend-mode: screen; }
+  :root:not([data-tema="terang"]) .peta-svg .panas-1 { stop-color: #FF5A3C; }
+  :root:not([data-tema="terang"]) .peta-svg .panas-2 { stop-color: #FF9F43; stop-opacity: 0.45; }
+}
+:root[data-tema="gelap"] .peta-panas { mix-blend-mode: screen; }
+:root[data-tema="gelap"] .peta-svg .panas-1 { stop-color: #FF5A3C; }
+:root[data-tema="gelap"] .peta-svg .panas-2 { stop-color: #FF9F43; stop-opacity: 0.45; }
+
+/* Cincin biru: diberitakan 24 jam terakhir */
+.peta-baru circle {
+  r: calc(var(--jari) * 1.7px);
+  fill: none;
+  stroke: #2F7DE1;
+  stroke-width: calc(var(--jari) * 0.32px);
+  opacity: 0.8;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .peta-baru circle { animation: peta-baru 2200ms ease-in-out infinite; }
+}
+@keyframes peta-baru {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.35); opacity: 0.35; }
+}
+.cincin-baru { width: 10px !important; height: 10px !important; border-radius: 50%; background: none !important; border: 2px solid #2F7DE1; }
+.peta-legenda-butir.statis { cursor: default; }
+.peta-legenda-butir.statis:hover { background: none; }
+
+/* Label nama unit, hanya saat diperbesar */
+.peta-label { display: none; pointer-events: none; }
+.peta-svg.dekat .peta-label { display: inline; }
+.peta-label text {
+  /* Kelompok label diskalakan 1/100 (lihat peta.js): Chrome menggambar huruf
+     berukuran di bawah satu satuan dengan rusak, jadi koordinat dan ukurannya
+     dikali seratus lalu kelompoknya diperkecil. --teks mengikuti lebar
+     pandang supaya ukuran huruf di layar tetap. */
+  font-family: var(--sans);
+  font-size: calc(var(--teks) * 100px);
+  font-weight: 600;
+  fill: var(--ink-2);
+  stroke: var(--peta-darat);
+  stroke-width: calc(var(--teks) * 28px);
+  paint-order: stroke;
+  stroke-linejoin: round;
+  transform: translate(calc(var(--jari) * 170px), calc(var(--teks) * 34px));
+}
+.peta-label text.l-kritis { fill: var(--kritis); font-weight: 700; }
+.peta-label text.l-rawan { fill: var(--tinggi); }
+
+/* Bilah alat kedua */
+.peta-alat-2 { flex-wrap: wrap; row-gap: 8px; }
+.peta-segmen {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--line-2);
+}
+.peta-segmen button {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.peta-segmen button:hover { color: var(--ink); }
+.peta-segmen button.aktif { background: var(--surface); color: var(--ink); box-shadow: var(--bayang-1); }
+.peta-segmen.kecil button { font-size: 12px; padding: 4px 10px; }
+.peta-segmen.padam { opacity: 0.45; }
+.tbl.aktif-halus { border-color: var(--accent-tepi); color: var(--accent); background: var(--accent-soft); }
+
+/* Peta mini */
+.peta-mini {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 3;
+  width: 150px;
+  padding: 4px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  border: 1px solid var(--line-3);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+.peta-mini.tampak { opacity: 1; transform: none; pointer-events: auto; cursor: pointer; }
+.peta-mini svg { display: block; width: 100%; height: auto; }
+.peta-mini-darat path { fill: var(--ink-4); opacity: 0.55; }
+.peta-mini-kotak { fill: var(--accent-2); fill-opacity: 0.12; stroke: var(--accent-2); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+
+.peta-koord {
+  padding: 4px 7px;
+  border-radius: var(--r-1);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border: 1px solid var(--line-3);
+  min-width: 150px;
+}
+
+.peta-cap-waktu {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  padding: 6px 12px;
+  border-radius: var(--r-2);
+  font-family: var(--disp, var(--sans));
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  border: 1px solid var(--line-3);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+.peta-muat-sisa {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--ink-3);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  border: 1px solid var(--line-3);
+  pointer-events: none;
+}
+
+/* Linimasa */
+.peta-linimasa {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+}
+.peta-linimasa-jalur { flex: 1; min-width: 0; position: relative; }
+.peta-histo {
+  display: grid;
+  grid-template-columns: repeat(30, 1fr);
+  align-items: end;
+  gap: 2px;
+  height: 38px;
+  margin: 0 8px 2px;
+}
+.peta-histo span { position: relative; height: 100%; display: flex; align-items: flex-end; opacity: 0.4; transition: opacity 200ms ease; }
+.peta-histo span.dalam { opacity: 1; }
+.peta-histo i, .peta-histo b { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 2px 2px 0 0; }
+.peta-histo i { background: var(--ink-4); }
+.peta-histo b { background: var(--kritis); }
+.peta-linimasa input[type=range] { width: 100%; accent-color: var(--accent-2); margin: 0; }
+.peta-linimasa-teks { display: flex; flex-direction: column; align-items: flex-end; min-width: 120px; }
+.peta-linimasa-teks b { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* Skala warna di legenda */
+.peta-skala-warna { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
+.peta-skala-warna i { width: 18px; height: 10px; border-radius: 2px; display: block; }
+.peta-batang-panas { width: 90px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #F9D56E33, #F2913A, #D7261A); }
+
+/* Panel: provinsi, sentimen, grafik harian */
+.peta-prov-daftar { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.peta-prov-daftar button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+.peta-prov-daftar button:hover { background: var(--surface-3); }
+.peta-prov-nama { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peta-prov-batang { height: 7px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.peta-prov-batang i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #EC8C66, var(--kritis)); }
+
+.peta-sentimen { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 12px; background: var(--surface-3); }
+.peta-sentimen .pos { background: var(--positif); }
+.peta-sentimen .net { background: var(--ink-4); }
+.peta-sentimen .neg { background: var(--kritis); }
+
+.peta-spark { display: block; width: 100%; height: 40px; }
+.peta-spark .s { fill: var(--ink-4); opacity: 0.6; }
+.peta-spark .n { fill: var(--kritis); }
+.peta-kunci { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 3px 0 8px; vertical-align: middle; }
+.peta-kunci.s { background: var(--ink-4); }
+.peta-kunci.n { background: var(--kritis); }
+
+/* Layar penuh: kelas sendiri, supaya berjalan juga di Safari iPad */
+.peta-wadah.penuh {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  border-radius: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.peta-wadah.penuh .peta-svg { max-height: 100vh; height: 100%; width: 100%; }
+.peta-wadah.penuh .peta-mini { width: 190px; }
+html.peta-layar-penuh, html.peta-layar-penuh body { overflow: hidden; }
+
+@media (max-width: 720px) {
+  .peta-linimasa { flex-wrap: wrap; }
+  .peta-linimasa-teks { align-items: flex-start; }
+  .peta-mini { width: 110px; }
+  .peta-koord { display: none; }
+  .peta-segmen { overflow-x: auto; max-width: 100%; }
+}
+.peta-koord:empty { display: none; }

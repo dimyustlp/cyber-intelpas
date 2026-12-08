@@ -992,6 +992,7 @@ function panelUnit(u) {
 
       <p class="ket" style="margin-top:10px">
         Koordinat: ${u.lat.toFixed(4)}, ${u.lon.toFixed(4)}
+        ${u.gedung ? '· titik gedung unit' : '· <b>masih titik pusat wilayah</b>, belum gedung unit'}
       </p>
       ${u.kembar?.length ? `
         <p class="ket" style="margin-top:6px">
@@ -1442,9 +1443,14 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
                 ${ikon('info')}
                 <span>
                   ${amankan(LAPISAN.find((x) => x.kode === keadaanPeta.lapisan)?.ket || '')}
-                  Titik menunjukkan letak wilayah unit, <b>bukan alamat gedungnya</b>: koordinat
-                  sebagian besar unit masih berupa titik pusat kota atau kabupaten. Jarak antartitik
-                  karena itu tidak dapat dipakai sebagai jarak sebenarnya.
+                  ${(() => {
+                    const gedung = keadaanPeta.unit.filter((u) => u.gedung).length
+                    return gedung
+                      ? `${angka(gedung)} dari ${angka(keadaanPeta.unit.length)} unit sudah bertitik di gedungnya;
+                         sisanya masih titik pusat kota atau kabupaten dan disebut di panel unitnya.`
+                      : `Titik menunjukkan letak wilayah unit, <b>bukan alamat gedungnya</b>: koordinat
+                         sebagian besar unit masih berupa titik pusat kota atau kabupaten.`
+                  })()}
                   ${takTerpetakan ? `<br>${angka(takTerpetakan)} berita pada rentang ini belum terpetakan ke unit mana pun.` : ''}
                 </span>
               </p>`,
@@ -2146,7 +2152,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
 
     try {
       const baris = await ambil('upt', {
-        select: 'nama_upt,jenis_upt,kanwil,provinsi,latitude,longitude',
+        select: 'nama_upt,jenis_upt,kanwil,provinsi,latitude,longitude,coordinate_quality',
         aktif: 'eq.true',
         limit: 1000,
       }) || []
@@ -2160,6 +2166,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
           provinsi: u.provinsi,
           lat: Number(u.latitude),
           lon: Number(u.longitude),
+          gedung: ['Alamat gedung', 'Terverifikasi'].includes(u.coordinate_quality),
         }))
       sebarBerimpit(keadaanPeta.unit)
 

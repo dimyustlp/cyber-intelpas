@@ -132,7 +132,7 @@ export const INDUK_UPT = {
   jumlah: 612,
   kanwil: 33,
   /** Unit yang koordinatnya masih titik wilayah, bukan alamat gedung. */
-  belumTerverifikasi: 610,
+  belumTerverifikasi: 152, // 8 Desember 2026: 460 unit dipindahkan ke gedungnya (Wikidata, OpenStreetMap)
 }
 
 export const ADA_DEMO = KONFIG.mode === 'demo'

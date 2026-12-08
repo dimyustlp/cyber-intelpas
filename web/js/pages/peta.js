@@ -271,9 +271,12 @@ function dalamBatas([x, y, l]) {
   const penuh = PANDANG_AWAL()
   const lebar = Math.min(penuh[2], Math.max(zumMaks(), l))
   const tinggi = lebar * ASPEK()
+  // Saat diperbesar, pusat pandangan boleh sampai ke tepi kotak Indonesia,
+  // supaya unit di ujung (Banda Aceh, Merauke) bisa berada di tengah layar.
+  const longgar = lebar < penuh[2] * 0.6 ? 0.5 : 0
   return [
-    Math.min(Math.max(x, penuh[0]), penuh[0] + penuh[2] - lebar),
-    Math.min(Math.max(y, penuh[1]), penuh[1] + penuh[3] - tinggi),
+    Math.min(Math.max(x, penuh[0] - lebar * longgar), penuh[0] + penuh[2] - lebar * (1 - longgar)),
+    Math.min(Math.max(y, penuh[1] - tinggi * longgar), penuh[1] + penuh[3] - tinggi * (1 - longgar)),
     lebar,
     tinggi,
   ]
@@ -389,11 +392,59 @@ function jaring() {
   return garis.join('')
 }
 
+/**
+ * Unit yang koordinatnya berimpit (8 Desember 2026).
+ *
+ * Sebagian besar koordinat masih titik pusat kota, sehingga Lapas, Rutan, dan
+ * Bapas di satu kota jatuh pada titik yang persis sama. Titik yang tergambar
+ * terakhir menutupi yang lain: label bertuliskan Lapas, yang tertekan Bapas.
+ * Unit berimpit kini disebar melingkar di sekitar titik aslinya. Jarak
+ * sebarnya dinyatakan dalam kelipatan jari-jari titik (--dx, --dy), jadi
+ * tetap terpisah di perbesaran berapa pun; titik asli ditandai pusat kecil.
+ */
+function sebarBerimpit(daftar) {
+  const kelompok = new Map()
+  for (const u of daftar) {
+    const kunci = `${u.lat.toFixed(3)},${u.lon.toFixed(3)}`
+    const isi = kelompok.get(kunci) || []
+    isi.push(u)
+    kelompok.set(kunci, isi)
+  }
+  for (const isi of kelompok.values()) {
+    if (isi.length < 2) { isi[0].dx = 0; isi[0].dy = 0; isi[0].kembar = []; continue }
+    isi.sort((a, b) => String(a.nama).localeCompare(String(b.nama)))
+    const n = isi.length
+    const r = Math.max(2.4, n * 0.62)
+    isi.forEach((u, i) => {
+      const sudut = -Math.PI / 2 + (i * 2 * Math.PI) / n
+      u.dx = Number((r * Math.cos(sudut)).toFixed(3))
+      u.dy = Number((r * Math.sin(sudut)).toFixed(3))
+      u.kembar = isi.filter((x) => x !== u).map((x) => x.nama)
+    })
+  }
+  return daftar
+}
+
+/** Gaya geser untuk unit berimpit; kosong bila tidak berimpit. */
+function geser(u) {
+  return u.dx || u.dy ? `--dx:${u.dx};--dy:${u.dy};` : ''
+}
+
+function lapisanPusat(titik) {
+  const sudah = new Set()
+  return titik.filter((u) => u.kembar?.length).map((u) => {
+    const kunci = `${u.lat.toFixed(3)},${u.lon.toFixed(3)}`
+    if (sudah.has(kunci)) return ''
+    sudah.add(kunci)
+    return `<circle cx="${u.lon}" cy="${-u.lat}"/>`
+  }).join('')
+}
+
 function cincin(u) {
   if (!u) return ''
   return `
-    <circle class="cincin-luar" cx="${u.lon}" cy="${-u.lat}"/>
-    <circle class="cincin-dalam" cx="${u.lon}" cy="${-u.lat}"/>`
+    <circle class="cincin-luar" cx="${u.lon}" cy="${-u.lat}" style="${geser(u)}"/>
+    <circle class="cincin-dalam" cx="${u.lon}" cy="${-u.lat}" style="${geser(u)}"/>`
 }
 
 /* ------------------------------------------------------------ nilai */
@@ -474,13 +525,13 @@ function lapisanDenyut(titik, jari) {
   const berdenyut = titik.filter((u) => u.tingkat.kode === 'kritis')
   return berdenyut.map((u, i) => `
     <circle cx="${u.lon}" cy="${-u.lat}" r="${jari.toFixed(4)}"
-            style="animation-delay:${(i % 6) * 430}ms"/>`).join('')
+            style="${geser(u)}animation-delay:${(i % 6) * 430}ms"/>`).join('')
 }
 
 function lapisanBaru(titik, jari) {
   return titik.filter((u) => u.baru).map((u, i) => `
     <circle cx="${u.lon}" cy="${-u.lat}" r="${jari.toFixed(4)}"
-            style="animation-delay:${(i % 5) * 380}ms"/>`).join('')
+            style="${geser(u)}animation-delay:${(i % 5) * 380}ms"/>`).join('')
 }
 
 function skalaTitik(titik) {
@@ -506,7 +557,7 @@ function lapisanTitik(titik, jari, mekar) {
     return `
       <circle class="t-${u.tingkat.kode}" cx="${u.lon}" cy="${-u.lat}" r="${(jari * s).toFixed(4)}"
               fill="${warna(u.tingkat.kode)}"
-              style="--tunda:${mekar ? Math.round(((u.lon - BATAS.minLon) / BENTANG) * 560) : 0}ms;--skala:${s.toFixed(3)}"
+              style="${geser(u)}--tunda:${mekar ? Math.round(((u.lon - BATAS.minLon) / BENTANG) * 560) : 0}ms;--skala:${s.toFixed(3)}"
               data-unit="${amankan(u.nama)}" data-skala="${s.toFixed(3)}"
               tabindex="0" role="button"
               aria-label="${amankan(u.nama)} — ${amankan(u.tingkat.label)}, ${angka(u.inti.length)} berita"/>`
@@ -532,10 +583,10 @@ function skalaLabel(lebar) {
 
 function lapisanLabel(titik, k = skalaLabel(keadaanPeta.pandang[2])) {
   if (!keadaanPeta.label) return ''
-  const pakai = titik.filter((u) => u.inti.length || ['kritis', 'rawan'].includes(u.tingkat.kode))
-  return pakai.map((u) => `
+  // Unit tanpa berita ikut diberi label, tetapi baru tampil pada skala kota.
+  return titik.map((u) => `
     <text x="${(u.lon / k).toFixed(3)}" y="${(-u.lat / k).toFixed(3)}" data-lon="${u.lon}" data-lat="${u.lat}"
-          class="l-${u.tingkat.kode}">${amankan(namaPendek(u.nama))}</text>`).join('')
+          class="l-${u.tingkat.kode}" style="${geser(u)}">${amankan(namaPendek(u.nama))}</text>`).join('')
 }
 
 /** SVG lengkap. Lintang dibalik tandanya, bukan lewat transformasi kelompok. */
@@ -546,7 +597,7 @@ function svgPeta(titik) {
   const dipilih = keadaanPeta.dipilih ? titik.find((u) => u.nama === keadaanPeta.dipilih) : null
 
   return `
-    <svg class="peta-svg mode-${keadaanPeta.lapisan}${l < LEBAR_LABEL ? ' dekat' : ''}${petaDasar().citra ? ' citra' : ''}"
+    <svg class="peta-svg mode-${keadaanPeta.lapisan}${l < LEBAR_LABEL ? ' dekat' : ''}${l < 1.6 ? ' dekat-sekali' : ''}${petaDasar().citra ? ' citra' : ''}"
          viewBox="${x} ${y} ${l} ${t}" role="img"
          style="--jari:${jari.toFixed(4)};--teks:${(l * 0.017).toPrecision(4)};--ks:${skalaLabel(l)};--pf:${faktorPanas(l).toFixed(3)}"
          aria-label="Peta sebaran ${angka(titik.length)} unit pemasyarakatan di Indonesia"
@@ -567,6 +618,7 @@ function svgPeta(titik) {
       <g class="peta-panas" aria-hidden="true">${lapisanPanas(titik)}</g>
       <g class="peta-denyut" aria-hidden="true">${lapisanDenyut(titik, jari)}</g>
       <g class="peta-baru" aria-hidden="true">${lapisanBaru(titik, jari)}</g>
+      <g class="peta-pusat" aria-hidden="true">${lapisanPusat(titik)}</g>
       <g class="peta-titik${mekar ? ' mekar' : ''}">${lapisanTitik(titik, jari, mekar)}</g>
       <g class="peta-label" aria-hidden="true" transform="scale(${skalaLabel(l)})">${lapisanLabel(titik, skalaLabel(l))}</g>
       <g class="peta-pilih" aria-hidden="true">${cincin(dipilih)}</g>
@@ -941,6 +993,12 @@ function panelUnit(u) {
       <p class="ket" style="margin-top:10px">
         Koordinat: ${u.lat.toFixed(4)}, ${u.lon.toFixed(4)}
       </p>
+      ${u.kembar?.length ? `
+        <p class="ket" style="margin-top:6px">
+          Koordinat ini sama dengan ${amankan(u.kembar.join(', '))}. Titiknya digeser sedikit
+          di peta supaya masing-masing bisa dipilih; letak sebenarnya di titik pusat kecil.
+          Perbaiki di Pengguna &amp; Data Induk → Koordinat UPT.
+        </p>` : ''}
     </div>`
 }
 
@@ -980,6 +1038,17 @@ async function unduhPng(svg, judul) {
       if (w) k.setAttribute('stroke-width', String(w * kali))
       const da = s.getPropertyValue('stroke-dasharray')
       if (da && da !== 'none') k.setAttribute('stroke-dasharray', da.split(/[ ,]+/).map((x) => parseFloat(x) * kali).join(' '))
+    }
+    {
+      const tr = s.getPropertyValue('translate')
+      const tf = s.getPropertyValue('transform')
+      const bagian = []
+      if (tr && tr !== 'none') {
+        const [a, b = '0'] = tr.split(/\s+/)
+        bagian.push(`translate(${parseFloat(a) || 0} ${parseFloat(b) || 0})`)
+      }
+      if (tf && tf !== 'none' && el.tagName === 'text') bagian.push(tf)
+      if (bagian.length && el.tagName !== 'g') k.setAttribute('transform', bagian.join(' '))
     }
     if (el.tagName === 'circle') {
       const r = parseFloat(s.getPropertyValue('r'))
@@ -1413,6 +1482,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
     g.classList.remove('mekar')
     g.innerHTML = lapisanTitik(tampil, jari, false)
     svg.querySelector('.peta-label').innerHTML = lapisanLabel(tampil)
+    svg.querySelector('.peta-pusat').innerHTML = lapisanPusat(tampil)
     perbaruiCincin()
     terapkanCari()
     const leg = isi.querySelector('#peta-legenda')
@@ -1466,6 +1536,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
     }
     svg.style.setProperty('--pf', faktorPanas(pandang[2]).toFixed(3))
     svg.classList.toggle('dekat', pandang[2] < LEBAR_LABEL)
+    svg.classList.toggle('dekat-sekali', pandang[2] < 1.6)
     perbaruiHud()
     perbaruiMini()
     rencanaUbin()
@@ -1656,7 +1727,8 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
       <b>${amankan(u.nama)}</b>
       <span><i style="background:${warna(u.tingkat.kode)}"></i>${amankan(u.tingkat.label)}
         &middot; ${angka(u.inti.length)} berita &middot; ${angka(u.neg)} negatif</span>
-      <span class="samar-teks">${amankan(u.kanwil || u.provinsi || '')}${u.baru ? ' · baru 24 jam' : ''}</span>`
+      <span class="samar-teks">${amankan(u.kanwil || u.provinsi || '')}${u.baru ? ' · baru 24 jam' : ''}</span>
+      ${u.kembar?.length ? `<span class="samar-teks">Satu titik dengan ${amankan(u.kembar.join(', '))}</span>` : ''}`
     tip.hidden = false
     letakkanTip(tip, ev)
   }
@@ -2064,8 +2136,8 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
 
     if (keadaan.demo) {
       const { UNIT_CONTOH } = await import('../lib/peta-upt-contoh.js')
-      keadaanPeta.unit = UNIT_CONTOH.map(([nama, jenis, kanwil, provinsi, , lat, lon]) =>
-        ({ nama, jenis, kanwil, provinsi, lat, lon }))
+      keadaanPeta.unit = sebarBerimpit(UNIT_CONTOH.map(([nama, jenis, kanwil, provinsi, , lat, lon]) =>
+        ({ nama, jenis, kanwil, provinsi, lat, lon })))
       keadaanPeta.dimuat = true
       gambar()
       perbaruiSubjudul()
@@ -2089,6 +2161,7 @@ export function halamanPeta({ keadaan, isi, tertanam = false }) {
           lat: Number(u.latitude),
           lon: Number(u.longitude),
         }))
+      sebarBerimpit(keadaanPeta.unit)
 
       if (!keadaanPeta.unit.length) {
         roti('Data induk unit terbaca kosong. Peta digambar tanpa titik.', 'sedang', 6000)

@@ -7073,3 +7073,84 @@ html.peta-layar-penuh, html.peta-layar-penuh body { overflow: hidden; }
   border: 1px solid var(--sedang-tepi, var(--line-2));
 }
 .peta-wadah.dasar-gagal .peta-dasar-gagal { display: block; }
+
+/* ------------------------------------------- unit berimpit (8 Desember 2026)
+   Disebar melingkar di sekitar titik aslinya; jaraknya kelipatan jari-jari. */
+.peta-titik circle,
+.peta-denyut circle,
+.peta-baru circle,
+.peta-pilih circle {
+  translate: calc(var(--jari) * var(--dx, 0) * 1px) calc(var(--jari) * var(--dy, 0) * 1px);
+}
+.peta-label text {
+  translate: calc(var(--jari) / var(--ks, 0.01) * var(--dx, 0) * 1px) calc(var(--jari) / var(--ks, 0.01) * var(--dy, 0) * 1px);
+}
+.peta-pusat circle {
+  r: calc(var(--jari) * 0.45px);
+  fill: var(--ink-2);
+  stroke: var(--peta-darat);
+  stroke-width: calc(var(--jari) * 0.2px);
+  pointer-events: none;
+}
+.peta-svg.berdasar .peta-pusat circle { stroke: #FFFFFF; }
+/* Unit tanpa berita baru diberi nama pada skala kota. */
+.peta-label text.l-sepi { display: none; font-weight: 500; }
+.peta-svg.dekat-sekali .peta-label text.l-sepi { display: inline; }
+
+/* ------------------------------------------ koordinat: peta citra pemilih titik */
+.koordinat-citra {
+  position: relative;
+  height: 380px;
+  overflow: hidden;
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-2);
+  background: #1D2A22;
+  cursor: crosshair;
+  touch-action: manipulation;
+  user-select: none;
+}
+.koordinat-citra-ubin img {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  pointer-events: none;
+}
+.koordinat-penanda {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 3px solid #FFFFFF;
+  background: #D7261A;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 0 10px rgba(215, 38, 26, 0.25);
+  pointer-events: none;
+}
+.koordinat-tetangga {
+  position: absolute;
+  transform: translate(-5px, -5px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.koordinat-tetangga i { width: 10px; height: 10px; border-radius: 50%; background: #F2C94C; border: 2px solid #FFFFFF; }
+.koordinat-citra-kendali { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+.koordinat-citra-atribusi {
+  position: absolute; right: 0; bottom: 0; padding: 1px 6px; font-size: 10px;
+  color: #33404F; background: rgba(255, 255, 255, 0.72); border-top-left-radius: 4px; pointer-events: none;
+}
+.koordinat-calon, .koordinat-osm { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.koordinat-calon li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 6px 8px; border-radius: var(--r-1); background: var(--surface-2); }
+.koordinat-osm { max-height: 340px; overflow: auto; }
+.koordinat-osm li { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--line-3); }
+.koordinat-osm label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.koordinat-osm label span { display: flex; flex-direction: column; font-size: 13px; }

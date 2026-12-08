@@ -39,6 +39,24 @@ import { amankan, angka, persen, jarakWaktu, tanggalJam } from '../lib/format.js
 import { ikon } from '../lib/ikon.js'
 import { ambil, perbarui, pesanRamah, profilSekarang } from '../lib/api.js'
 import { DARATAN, TETANGGA } from '../lib/peta-indonesia.js'
+import { tarikOsm, cocokkan, cariNominatim } from '../lib/cocok-osm.js'
+
+/*
+   Pemeriksaan sampai gedung (8 Desember 2026).
+
+   Pratinjau garis pantai hanya bisa menjawab "pulaunya benar atau tidak".
+   Untuk memindahkan titik ke gedung unit, halaman ini kini juga punya peta
+   citra satelit yang bisa ditekan (titik pindah ke tempat yang ditekan),
+   pencarian nama unit di OpenStreetMap, dan pencocokan otomatis seluruh unit
+   sekaligus dengan Lapas, Rutan, LPKA, dan Bapas yang sudah dipetakan di
+   OpenStreetMap. Unit yang sudah diperiksa manusia tidak pernah ditimpa oleh
+   pencocokan otomatis.
+*/
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/'
+const LAPIS_CITRA = {
+  satelit: ['World_Imagery', 'Reference/World_Transportation', 'Reference/World_Boundaries_and_Places'],
+  jalan: ['World_Street_Map'],
+}
 
 /** Mutu koordinat, dari yang paling dipercaya ke yang paling perlu diperiksa. */
 const MUTU = [
@@ -64,7 +82,70 @@ const keadaanKoordinat = {
   saringMutu: 'Semua mutu',
   saringKanwil: 'Seluruh Indonesia',
   hanyaBelum: true,
+  /** Peta citra pemilih titik. */
+  citra: { z: 16, lapis: 'satelit' },
+  /** Titik yang sedang disusun untuk unit terpilih, sebelum disimpan. */
+  draf: null,
+  /** Pencocokan otomatis dengan OpenStreetMap. */
+  osm: { status: 'diam', hasil: null, pilih: new Set(), pesan: '', progres: 0 },
+  /** Hasil pencarian satu unit di OpenStreetMap. */
+  nominatim: { id: null, memuat: false, daftar: [], pesan: '' },
 }
+
+/* ------------------------------------------------------------ peta citra */
+
+const keX = (lon, z) => ((lon + 180) / 360) * 2 ** z * 256
+const keY = (lat, z) => {
+  const r = (lat * Math.PI) / 180
+  return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z * 256
+}
+const dariX = (x, z) => (x / (2 ** z * 256)) * 360 - 180
+const dariY = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / (2 ** z * 256)))) * 180) / Math.PI
+
+/**
+ * Peta citra berpusat pada satu titik. Menekan peta memindahkan titik ke
+ * tempat yang ditekan. Unit lain di sekitarnya ikut digambar, supaya unit
+ * yang berimpit (Lapas dan Bapas di titik pusat kota yang sama) langsung
+ * terlihat.
+ */
+function petaCitra(lat, lon, u) {
+  const { z, lapis } = keadaanKoordinat.citra
+  const px = keX(lon, z)
+  const py = keY(lat, z)
+  const LEBAR = 700
+  const TINGGI = 190
+  const ubin = []
+  for (let ty = Math.floor((py - TINGGI) / 256); ty <= Math.floor((py + TINGGI) / 256); ty++) {
+    for (let tx = Math.floor((px - LEBAR) / 256); tx <= Math.floor((px + LEBAR) / 256); tx++) {
+      for (const l of LAPIS_CITRA[lapis]) {
+        ubin.push(`<img alt="" draggable="false" loading="lazy" referrerpolicy="no-referrer"
+          src="${ESRI}${l}/MapServer/tile/${z}/${ty}/${tx}"
+          style="left:calc(50% + ${(tx * 256 - px).toFixed(1)}px);top:calc(50% + ${(ty * 256 - py).toFixed(1)}px)">`)
+      }
+    }
+  }
+  const sekitar = keadaanKoordinat.unit
+    .filter((x) => x.id !== u.id && titikSah(x.latitude, x.longitude))
+    .map((x) => ({ x, dx: keX(Number(x.longitude), z) - px, dy: keY(Number(x.latitude), z) - py }))
+    .filter((t) => Math.abs(t.dx) < LEBAR && Math.abs(t.dy) < TINGGI)
+    .slice(0, 30)
+
+  return `
+    <div class="koordinat-citra" data-peran="peta-citra" title="Tekan peta untuk memindahkan titik ke gedung unit">
+      <div class="koordinat-citra-ubin">${ubin.join('')}</div>
+      ${sekitar.map((t) => `
+        <span class="koordinat-tetangga" style="left:calc(50% + ${t.dx.toFixed(1)}px);top:calc(50% + ${t.dy.toFixed(1)}px)"
+              title="${amankan(t.x.nama_upt)}"><i></i>${amankan(t.x.nama_upt)}</span>`).join('')}
+      <span class="koordinat-penanda" aria-hidden="true"></span>
+      <div class="koordinat-citra-kendali">
+        <button type="button" class="tbl ikon kecil" data-aksi="citra-perbesar" title="Perbesar">${ikon('tambah')}</button>
+        <button type="button" class="tbl ikon kecil" data-aksi="citra-perkecil" title="Perkecil">${ikon('kurang')}</button>
+        <button type="button" class="tbl kecil" data-aksi="citra-lapis">${lapis === 'satelit' ? 'Jalan' : 'Satelit'}</button>
+      </div>
+      <span class="koordinat-citra-atribusi">Citra © Esri, Maxar, Earthstar Geographics · tingkat ${z}</span>
+    </div>`
+}
+
 
 /* ------------------------------------------------------------------- muat */
 
@@ -157,7 +238,12 @@ function pratinjau(lat, lon) {
 /* ------------------------------------------------------------------ rincian */
 
 function rincian(u, bolehUbah) {
+  const draf = keadaanKoordinat.draf?.id === u.id ? keadaanKoordinat.draf : null
+  const latKini = draf ? draf.lat : Number(u.latitude)
+  const lonKini = draf ? draf.lon : Number(u.longitude)
   const sah = titikSah(u.latitude, u.longitude)
+  const cariTeks = [u.nama_upt, u.kabupaten_kota].filter(Boolean).join(' ')
+  const nom = keadaanKoordinat.nominatim.id === u.id ? keadaanKoordinat.nominatim : null
   const mutu = MUTU.find((m) => m.nama === u.coordinate_quality)
 
   return `
@@ -188,7 +274,30 @@ function rincian(u, bolehUbah) {
         </div>
       </div>`}
 
-    ${pratinjau(Number(u.latitude) || 0, Number(u.longitude) || 0)}
+    ${titikSah(latKini, lonKini) ? petaCitra(latKini, lonKini, u) : ''}
+    ${draf ? `
+      <div class="pesan" data-nada="aksen" style="margin-top:8px">
+        ${ikon('lapangan')}
+        <div>Titik baru dipilih: <b class="angka">${latKini.toFixed(6)}, ${lonKini.toFixed(6)}</b>
+          (${amankan(draf.asal)}). Belum tersimpan — tekan <b>Simpan dan tandai diperiksa</b>.</div>
+      </div>` : ''}
+
+    <div class="baris gap-6" style="flex-wrap:wrap;margin:10px 0 4px">
+      ${bolehUbah ? `<button type="button" class="tbl kecil" data-aksi="cari-osm"${nom?.memuat ? ' disabled' : ''}>
+        ${ikon('cari')}${nom?.memuat ? 'Mencari…' : 'Cari nama unit di OpenStreetMap'}</button>` : ''}
+      <a class="tbl kecil samar" target="_blank" rel="noopener noreferrer"
+         href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(cariTeks)}">${ikon('tautan')}Cari di Google Maps</a>
+      <a class="tbl kecil samar" target="_blank" rel="noopener noreferrer"
+         href="https://www.google.com/maps?q=${latKini},${lonKini}">${ikon('tautan')}Lihat titik ini di Google Maps</a>
+    </div>
+    ${nom && !nom.memuat ? (nom.daftar.length ? `
+      <ul class="koordinat-calon">
+        ${nom.daftar.map((c, i) => `
+          <li><span>${amankan(c.nama)}</span>
+            <button type="button" class="tbl kecil" data-aksi="pakai-calon" data-i="${i}">Pakai titik ini</button></li>`).join('')}
+      </ul>` : `<p class="mini-teks samar-teks">${amankan(nom.pesan || 'Tidak ada hasil di OpenStreetMap untuk nama ini.')}</p>`) : ''}
+
+    ${pratinjau(latKini || 0, lonKini || 0)}
 
     <div class="siklus-bagian">
       <div class="siklus-bagian-kop"><span class="label-mono">Titik sekarang</span></div>
@@ -214,19 +323,19 @@ function rincian(u, bolehUbah) {
           <label class="bidang">
             <span class="label-mono">Lintang</span>
             <input class="masukan" type="number" step="0.000001" data-bidang="latitude"
-                   value="${Number(u.latitude ?? 0)}">
+                   value="${draf ? latKini : Number(u.latitude ?? 0)}">
             <span class="mini-teks samar-teks">Negatif di selatan khatulistiwa.</span>
           </label>
           <label class="bidang">
             <span class="label-mono">Bujur</span>
             <input class="masukan" type="number" step="0.000001" data-bidang="longitude"
-                   value="${Number(u.longitude ?? 0)}">
+                   value="${draf ? lonKini : Number(u.longitude ?? 0)}">
             <span class="mini-teks samar-teks">Antara 95 dan 141 untuk Indonesia.</span>
           </label>
           <label class="bidang">
             <span class="label-mono">Mutu titik</span>
             <select class="pilihan" data-bidang="coordinate_quality">
-              ${MUTU.map((m) => `<option${m.nama === u.coordinate_quality ? ' selected' : ''}>${amankan(m.nama)}</option>`).join('')}
+              ${MUTU.map((m) => `<option${m.nama === (draf ? 'Terverifikasi' : u.coordinate_quality) ? ' selected' : ''}>${amankan(m.nama)}</option>`).join('')}
             </select>
           </label>
           <label class="bidang">
@@ -237,7 +346,7 @@ function rincian(u, bolehUbah) {
           <label class="bidang penuh">
             <span class="label-mono">Catatan pemeriksaan</span>
             <textarea class="masukan area" rows="2" data-bidang="catatan_verifikasi"
-              placeholder="Dari mana titik ini diperoleh, dan apa yang dicocokkan.">${amankan(u.catatan_verifikasi || '')}</textarea>
+              placeholder="Dari mana titik ini diperoleh, dan apa yang dicocokkan.">${amankan(draf ? `Titik ditetapkan dari ${draf.asal}.` : (u.catatan_verifikasi || ''))}</textarea>
           </label>
         </div>
 
@@ -322,6 +431,8 @@ export function halamanKoordinat({ keadaan, isi }) {
           </div>
         </div>
 
+        ${bolehUbah ? kartuOsm() : ''}
+
         <div class="bilah-alat">
           <label class="cari" style="max-width:250px">
             ${ikon('cari')}
@@ -371,6 +482,122 @@ export function halamanKoordinat({ keadaan, isi }) {
           </div>
         </div>
       </div>`
+  }
+
+  function kartuOsm() {
+    const o = keadaanKoordinat.osm
+    const baris = (b, centang) => `
+      <li>
+        <label>
+          <input type="checkbox" data-osm-pilih="${amankan(b.unit.id)}"${centang ? ' checked' : ''}>
+          <span>
+            <b>${amankan(b.unit.nama_upt)}</b>
+            <span class="mini-teks samar-teks">→ ${amankan(b.fitur.nama)} · bergeser ${b.km < 1 ? `${Math.round(b.km * 1000)} m` : `${b.km.toFixed(1).replace('.', ',')} km`}${b.alasan ? ` · ${amankan(b.alasan)}` : ''}</span>
+          </span>
+        </label>
+        <a class="mini-teks" target="_blank" rel="noopener noreferrer"
+           href="https://www.openstreetmap.org/${amankan(b.fitur.id.replace('/', '/'))}">lihat</a>
+      </li>`
+    let isiKartu = ''
+    if (o.status === 'diam') {
+      isiKartu = `
+        <p class="ket">Menarik seluruh Lapas, Rutan, LPKA, dan Bapas yang sudah dipetakan sampai
+          gedungnya di OpenStreetMap, lalu mencocokkannya dengan nama unit di sini. Unit yang sudah
+          diperiksa petugas tidak disentuh. Hasilnya ditinjau dulu sebelum diterapkan.</p>
+        <button class="tbl utama" data-aksi="osm-mulai">${ikon('sinkron')}Cocokkan otomatis dengan OpenStreetMap</button>`
+    } else if (o.status === 'memuat') {
+      isiKartu = `<p class="ket">${ikon('sinkron')} ${amankan(o.pesan || 'Menarik data OpenStreetMap… biasanya 20–60 detik.')}</p>`
+    } else if (o.status === 'galat') {
+      isiKartu = `
+        <div class="pesan" data-nada="kritis">${ikon('peringatan')}<div>${amankan(o.pesan)}</div></div>
+        <button class="tbl" data-aksi="osm-mulai" style="margin-top:8px">${ikon('sinkron')}Coba lagi</button>`
+    } else if (o.hasil) {
+      const { kuat, ragu, tidak } = o.hasil
+      const dipilih = o.pilih.size
+      isiKartu = `
+        <div class="kisi kisi-3" style="margin-bottom:10px">
+          ${ubinKoordinat('Cocok kuat', kuat.length, 'dicentang, siap diterapkan', 'positif')}
+          ${ubinKoordinat('Perlu ditinjau', ragu.length, 'centang bila benar', 'sedang')}
+          ${ubinKoordinat('Tidak ditemukan', tidak.length, 'perbaiki satu per satu', 'netral')}
+        </div>
+        ${kuat.length ? `<details open><summary class="label-mono">Cocok kuat (${kuat.length})</summary>
+          <ul class="koordinat-osm">${kuat.map((b) => baris(b, o.pilih.has(b.unit.id))).join('')}</ul></details>` : ''}
+        ${ragu.length ? `<details><summary class="label-mono">Perlu ditinjau (${ragu.length})</summary>
+          <ul class="koordinat-osm">${ragu.map((b) => baris(b, o.pilih.has(b.unit.id))).join('')}</ul></details>` : ''}
+        ${tidak.length ? `<details><summary class="label-mono">Tidak ditemukan di OpenStreetMap (${tidak.length})</summary>
+          <p class="mini-teks samar-teks" style="margin:6px 0">${amankan(tidak.map((b) => b.unit.nama_upt).join(' · '))}</p></details>` : ''}
+        <div class="baris gap-6" style="margin-top:12px">
+          <button class="tbl utama" data-aksi="osm-terapkan"${!dipilih || o.status === 'menerapkan' ? ' disabled' : ''}>
+            ${ikon('centang')}${o.status === 'menerapkan' ? `Menerapkan… ${o.progres}/${dipilih}` : `Terapkan ${angka(dipilih)} titik`}</button>
+          <button class="tbl samar" data-aksi="osm-mulai"${o.status === 'menerapkan' ? ' disabled' : ''}>Ulangi pencocokan</button>
+        </div>
+        <p class="mini-teks samar-teks" style="margin-top:8px">Titik yang diterapkan bermutu
+          "Alamat gedung" dan tetap tercatat belum diperiksa, sampai petugas menandainya.</p>`
+    }
+    return kartu({ judul: 'Pencocokan otomatis dengan OpenStreetMap', isi: isiKartu })
+  }
+
+  async function mulaiOsm() {
+    const o = keadaanKoordinat.osm
+    o.status = 'memuat'
+    o.pesan = ''
+    gambar()
+    try {
+      const fitur = await tarikOsm()
+      o.pesan = `Mencocokkan ${angka(fitur.length)} tempat dari OpenStreetMap…`
+      gambar()
+      const calon = keadaanKoordinat.unit.filter((u) => !u.coordinate_verified_at)
+      o.hasil = cocokkan(calon, fitur)
+      o.pilih = new Set(o.hasil.kuat.map((b) => b.unit.id))
+      o.status = 'selesai'
+    } catch (galat) {
+      o.status = 'galat'
+      o.pesan = galat?.message?.includes('Failed to fetch') || galat?.name === 'TypeError'
+        ? 'OpenStreetMap tidak terjangkau dari jaringan ini. Coba dari jaringan lain atau beberapa saat lagi.'
+        : (galat?.message || 'Pencocokan gagal.')
+    }
+    gambar()
+  }
+
+  async function terapkanOsm() {
+    const o = keadaanKoordinat.osm
+    const semua = [...o.hasil.kuat, ...o.hasil.ragu].filter((b) => o.pilih.has(b.unit.id))
+    o.status = 'menerapkan'
+    o.progres = 0
+    gambar()
+    let gagal = 0
+    const antre = [...semua]
+    const pekerja = async () => {
+      while (antre.length) {
+        const b = antre.shift()
+        const perubahan = {
+          latitude: Number(b.fitur.lat.toFixed(6)),
+          longitude: Number(b.fitur.lon.toFixed(6)),
+          coordinate_quality: 'Alamat gedung',
+          coordinate_source: `OpenStreetMap: ${b.fitur.nama} (${b.fitur.id})`,
+          coordinate_score: Number(b.nilai.toFixed(2)),
+          updated_at: new Date().toISOString(),
+        }
+        if (!b.unit.alamat && b.fitur.alamat) perubahan.alamat = b.fitur.alamat
+        try {
+          if (!keadaan.demo) await perbarui('upt', { id: `eq.${b.unit.id}` }, perubahan)
+          Object.assign(b.unit, perubahan)
+        } catch {
+          gagal += 1
+        }
+        o.progres += 1
+        const tbl = isi.querySelector('[data-aksi="osm-terapkan"]')
+        if (tbl) tbl.textContent = `Menerapkan… ${o.progres}/${semua.length}`
+      }
+    }
+    await Promise.all([pekerja(), pekerja(), pekerja(), pekerja()])
+    roti(gagal
+      ? `${angka(semua.length - gagal)} titik diterapkan, ${angka(gagal)} gagal disimpan.`
+      : `${angka(semua.length)} titik unit dipindahkan ke gedungnya.`, gagal ? 'sedang' : 'positif', 7000)
+    o.status = 'diam'
+    o.hasil = null
+    o.pilih = new Set()
+    gambar()
   }
 
   function ubinKoordinat(label, nilai, kaki, nada = 'netral') {
@@ -448,6 +675,7 @@ export function halamanKoordinat({ keadaan, isi }) {
     try {
       if (!keadaan.demo) await perbarui('upt', { id: `eq.${u.id}` }, perubahan)
       Object.assign(u, perubahan)
+      keadaanKoordinat.draf = null
       roti(ubahAngka ? 'Koordinat diperbarui dan ditandai diperiksa.'
         : 'Ditandai sudah diperiksa.', 'positif')
 
@@ -470,9 +698,82 @@ export function halamanKoordinat({ keadaan, isi }) {
 
   /* ---------------------------------------------------------------- penyimak */
 
-  isi.addEventListener('click', (ev) => {
+  isi.addEventListener('click', async (ev) => {
     const pilih = ev.target.closest('[data-pilih]')?.dataset.pilih
-    if (pilih) { keadaanKoordinat.dipilih = pilih; gambar(); return }
+    if (pilih) { keadaanKoordinat.dipilih = pilih; keadaanKoordinat.draf = null; gambar(); return }
+
+    const osmPilih = ev.target.closest('[data-osm-pilih]')
+    if (osmPilih) {
+      const id = osmPilih.dataset.osmPilih
+      if (osmPilih.checked) keadaanKoordinat.osm.pilih.add(id)
+      else keadaanKoordinat.osm.pilih.delete(id)
+      const tbl = isi.querySelector('[data-aksi="osm-terapkan"]')
+      if (tbl) {
+        tbl.disabled = !keadaanKoordinat.osm.pilih.size
+        tbl.textContent = `Terapkan ${angka(keadaanKoordinat.osm.pilih.size)} titik`
+      }
+      return
+    }
+
+    const unitKini = keadaanKoordinat.unit.find((x) => x.id === keadaanKoordinat.dipilih)
+    const aksiAwal = ev.target.closest('[data-aksi]')?.dataset.aksi
+    if (aksiAwal === 'osm-mulai') { mulaiOsm(); return }
+    if (aksiAwal === 'osm-terapkan') { terapkanOsm(); return }
+    if (aksiAwal === 'citra-perbesar' || aksiAwal === 'citra-perkecil') {
+      const c = keadaanKoordinat.citra
+      c.z = Math.max(5, Math.min(19, c.z + (aksiAwal === 'citra-perbesar' ? 1 : -1)))
+      gambar()
+      return
+    }
+    if (aksiAwal === 'citra-lapis') {
+      keadaanKoordinat.citra.lapis = keadaanKoordinat.citra.lapis === 'satelit' ? 'jalan' : 'satelit'
+      gambar()
+      return
+    }
+    if (aksiAwal === 'cari-osm' && unitKini) {
+      const n = keadaanKoordinat.nominatim
+      Object.assign(n, { id: unitKini.id, memuat: true, daftar: [], pesan: '' })
+      gambar()
+      try {
+        n.daftar = await cariNominatim([unitKini.nama_upt, unitKini.kabupaten_kota].filter(Boolean).join(' '))
+        if (!n.daftar.length) n.daftar = await cariNominatim(unitKini.nama_upt)
+      } catch (galat) {
+        n.pesan = galat?.name === 'TypeError'
+          ? 'OpenStreetMap tidak terjangkau dari jaringan ini.' : (galat?.message || 'Pencarian gagal.')
+      }
+      n.memuat = false
+      gambar()
+      return
+    }
+    if (aksiAwal === 'pakai-calon' && unitKini) {
+      const c = keadaanKoordinat.nominatim.daftar[Number(ev.target.closest('[data-i]').dataset.i)]
+      if (c) {
+        keadaanKoordinat.draf = { id: unitKini.id, lat: c.lat, lon: c.lon, asal: `OpenStreetMap: ${c.nama}` }
+        keadaanKoordinat.citra.z = 17
+        gambar()
+      }
+      return
+    }
+
+    // Menekan peta citra memindahkan titik ke tempat yang ditekan.
+    const citra = ev.target.closest('[data-peran="peta-citra"]')
+    if (citra && unitKini && bolehUbah && !ev.target.closest('button')) {
+      const kotak = citra.getBoundingClientRect()
+      const z = keadaanKoordinat.citra.z
+      const d = keadaanKoordinat.draf?.id === unitKini.id ? keadaanKoordinat.draf : null
+      const lat0 = d ? d.lat : Number(unitKini.latitude)
+      const lon0 = d ? d.lon : Number(unitKini.longitude)
+      const x = keX(lon0, z) + (ev.clientX - kotak.left - kotak.width / 2)
+      const y = keY(lat0, z) + (ev.clientY - kotak.top - kotak.height / 2)
+      keadaanKoordinat.draf = {
+        id: unitKini.id,
+        lat: Number(dariY(y, z).toFixed(6)),
+        lon: Number(dariX(x, z).toFixed(6)),
+        asal: 'citra satelit, ditunjuk petugas',
+      }
+      gambar()
+      return
+    }
 
     const u = keadaanKoordinat.unit.find((x) => x.id === keadaanKoordinat.dipilih)
     const aksi = ev.target.closest('[data-aksi]')?.dataset.aksi

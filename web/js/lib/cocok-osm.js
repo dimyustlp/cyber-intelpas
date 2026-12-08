@@ -218,12 +218,13 @@ export async function sapuNominatim(unit, kabar = () => {}) {
     const k = `${(Math.round(lat * 4) / 4).toFixed(2)},${(Math.round(lon * 4) / 4).toFixed(2)}`
     if (!titik.has(k)) titik.set(k, { lat, lon })
   }
-  const kueri = ['prison', 'Balai Pemasyarakatan', 'Rutan']
+  const kueri = ['prison', 'Balai Pemasyarakatan']
   const tugas = [...titik.values()].flatMap((t) => kueri.map((q) => ({ ...t, q })))
   const fitur = new Map()
   let gagalBeruntun = 0
   for (let i = 0; i < tugas.length; i++) {
     const t = tugas[i]
+    const mulai = Date.now()
     const d = 0.4
     const kotak = [t.lon - d, t.lat + d, t.lon + d, t.lat - d].map((x) => x.toFixed(3)).join(',')
     const url = `${NOMINATIM}?format=jsonv2&countrycodes=id&limit=40&bounded=1&addressdetails=1`
@@ -242,7 +243,8 @@ export async function sapuNominatim(unit, kabar = () => {}) {
       await tunggu(3000)
     }
     kabar(i + 1, tugas.length, fitur.size)
-    await tunggu(1100)
+    // Satu permintaan per detik, dihitung dari awal permintaan sebelumnya.
+    await tunggu(Math.max(0, 1050 - (Date.now() - mulai)))
   }
   return [...fitur.values()]
 }

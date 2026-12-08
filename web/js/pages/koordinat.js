@@ -551,7 +551,7 @@ export function halamanKoordinat({ keadaan, isi }) {
         // Overpass tidak bisa dipakai dari jaringan ini: beralih ke Nominatim.
         const calonSapu = keadaanKoordinat.unit.filter((u) => !u.coordinate_verified_at)
         fitur = await sapuNominatim(calonSapu, (i, n, ketemu) => {
-          o.pesan = `Overpass tidak terjangkau; menyisir lewat pencarian OpenStreetMap ${i}/${n} wilayah · ${ketemu} tempat ditemukan. Perkiraan ${Math.ceil(((n - i) * 1.2) / 60)} menit lagi.`
+          o.pesan = `Overpass tidak terjangkau; menyisir lewat pencarian OpenStreetMap ${i}/${n} wilayah · ${ketemu} tempat ditemukan. Perkiraan ${Math.ceil(((n - i) * 1.6) / 60)} menit lagi.`
           const el = isi.querySelector('[data-peran="osm-kabar"]')
           if (el) el.textContent = o.pesan
         })

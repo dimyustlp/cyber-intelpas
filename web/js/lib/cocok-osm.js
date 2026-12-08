@@ -80,6 +80,11 @@ export async function tarikOsm() {
   })
   if (!r.ok) throw new Error(`OpenStreetMap menjawab ${r.status}. Coba lagi beberapa menit lagi.`)
   const json = await r.json()
+  // Overpass bisa menjawab 200 dengan pesan penolakan (misalnya jaringan
+  // diblokir karena dipakai bersama banyak pengguna).
+  if (!Array.isArray(json.elements) || json.remark?.includes('error')) {
+    throw new Error(json.error || json.remark || 'Overpass menolak permintaan.')
+  }
   return (json.elements || [])
     .map((e) => {
       const lat = e.lat ?? e.center?.lat
@@ -179,4 +184,65 @@ export async function cariNominatim(teks) {
     lon: Number(x.lon),
     jenis: x.type,
   }))
+}
+
+const tunggu = (ms) => new Promise((r) => setTimeout(r, ms))
+
+function dariNominatim(x) {
+  const nama = x.name || String(x.display_name || '').split(',')[0]
+  return {
+    id: `${x.osm_type}/${x.osm_id}`,
+    nama,
+    lat: Number(x.lat),
+    lon: Number(x.lon),
+    penjara: x.type === 'prison',
+    urai: [urai(nama)],
+    alamat: [x.address?.road, x.address?.house_number, x.address?.city || x.address?.town || x.address?.county]
+      .filter(Boolean).join(' '),
+  }
+}
+
+/**
+ * Jalan sandaran bila Overpass tidak bisa dipakai (8 Desember 2026: jaringan
+ * kantor diblokir Overpass). Untuk setiap titik wilayah unit, Nominatim
+ * ditanya tempat bertipe penjara dan "Balai Pemasyarakatan" di dalam kotak
+ * ±0,4 derajat di sekitarnya. Kebijakan Nominatim membatasi satu permintaan
+ * per detik, jadi ini berjalan beberapa menit; `kabar` dipanggil tiap langkah.
+ */
+export async function sapuNominatim(unit, kabar = () => {}) {
+  const titik = new Map()
+  for (const u of unit) {
+    const lat = Number(u.latitude)
+    const lon = Number(u.longitude)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
+    const k = `${(Math.round(lat * 4) / 4).toFixed(2)},${(Math.round(lon * 4) / 4).toFixed(2)}`
+    if (!titik.has(k)) titik.set(k, { lat, lon })
+  }
+  const kueri = ['prison', 'Balai Pemasyarakatan', 'Rutan']
+  const tugas = [...titik.values()].flatMap((t) => kueri.map((q) => ({ ...t, q })))
+  const fitur = new Map()
+  let gagalBeruntun = 0
+  for (let i = 0; i < tugas.length; i++) {
+    const t = tugas[i]
+    const d = 0.4
+    const kotak = [t.lon - d, t.lat + d, t.lon + d, t.lat - d].map((x) => x.toFixed(3)).join(',')
+    const url = `${NOMINATIM}?format=jsonv2&countrycodes=id&limit=40&bounded=1&addressdetails=1`
+      + `&viewbox=${kotak}&q=${encodeURIComponent(t.q)}`
+    try {
+      const r = await fetch(url, { headers: { Accept: 'application/json' } })
+      if (!r.ok) throw new Error(String(r.status))
+      for (const x of await r.json()) {
+        const f = dariNominatim(x)
+        if (f.nama && Number.isFinite(f.lat)) fitur.set(f.id, f)
+      }
+      gagalBeruntun = 0
+    } catch {
+      gagalBeruntun += 1
+      if (gagalBeruntun >= 8) throw new Error('Pencarian OpenStreetMap berhenti menjawab. Coba lagi nanti.')
+      await tunggu(3000)
+    }
+    kabar(i + 1, tugas.length, fitur.size)
+    await tunggu(1100)
+  }
+  return [...fitur.values()]
 }

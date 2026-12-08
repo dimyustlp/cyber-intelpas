@@ -39,7 +39,7 @@ import { amankan, angka, persen, jarakWaktu, tanggalJam } from '../lib/format.js
 import { ikon } from '../lib/ikon.js'
 import { ambil, perbarui, pesanRamah, profilSekarang } from '../lib/api.js'
 import { DARATAN, TETANGGA } from '../lib/peta-indonesia.js'
-import { tarikOsm, cocokkan, cariNominatim } from '../lib/cocok-osm.js'
+import { tarikOsm, sapuNominatim, cocokkan, cariNominatim } from '../lib/cocok-osm.js'
 
 /*
    Pemeriksaan sampai gedung (8 Desember 2026).
@@ -506,7 +506,8 @@ export function halamanKoordinat({ keadaan, isi }) {
           diperiksa petugas tidak disentuh. Hasilnya ditinjau dulu sebelum diterapkan.</p>
         <button class="tbl utama" data-aksi="osm-mulai">${ikon('sinkron')}Cocokkan otomatis dengan OpenStreetMap</button>`
     } else if (o.status === 'memuat') {
-      isiKartu = `<p class="ket">${ikon('sinkron')} ${amankan(o.pesan || 'Menarik data OpenStreetMap… biasanya 20–60 detik.')}</p>`
+      isiKartu = `<p class="ket">${ikon('sinkron')} <span data-peran="osm-kabar">${amankan(o.pesan || 'Menarik data OpenStreetMap… biasanya 20–60 detik.')}</span></p>
+        <p class="mini-teks samar-teks">Biarkan halaman ini tetap terbuka sampai selesai.</p>`
     } else if (o.status === 'galat') {
       isiKartu = `
         <div class="pesan" data-nada="kritis">${ikon('peringatan')}<div>${amankan(o.pesan)}</div></div>
@@ -543,7 +544,18 @@ export function halamanKoordinat({ keadaan, isi }) {
     o.pesan = ''
     gambar()
     try {
-      const fitur = await tarikOsm()
+      let fitur
+      try {
+        fitur = await tarikOsm()
+      } catch {
+        // Overpass tidak bisa dipakai dari jaringan ini: beralih ke Nominatim.
+        const calonSapu = keadaanKoordinat.unit.filter((u) => !u.coordinate_verified_at)
+        fitur = await sapuNominatim(calonSapu, (i, n, ketemu) => {
+          o.pesan = `Overpass tidak terjangkau; menyisir lewat pencarian OpenStreetMap ${i}/${n} wilayah · ${ketemu} tempat ditemukan. Perkiraan ${Math.ceil(((n - i) * 1.2) / 60)} menit lagi.`
+          const el = isi.querySelector('[data-peran="osm-kabar"]')
+          if (el) el.textContent = o.pesan
+        })
+      }
       o.pesan = `Mencocokkan ${angka(fitur.length)} tempat dari OpenStreetMap…`
       gambar()
       const calon = keadaanKoordinat.unit.filter((u) => !u.coordinate_verified_at)

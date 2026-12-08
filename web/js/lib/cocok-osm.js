@@ -222,9 +222,14 @@ export async function sapuNominatim(unit, kabar = () => {}) {
   const tugas = [...titik.values()].flatMap((t) => kueri.map((q) => ({ ...t, q })))
   const fitur = new Map()
   let gagalBeruntun = 0
-  for (let i = 0; i < tugas.length; i++) {
-    const t = tugas[i]
-    const mulai = Date.now()
+  let selesai = 0
+  let berhenti = null
+
+  // Permintaan dimulai paling cepat satu per detik (kebijakan Nominatim),
+  // tetapi tidak menunggu jawaban sebelumnya: jawaban Nominatim dari
+  // Indonesia butuh 2-3 detik, dan menunggunya membuat penyisiran tiga kali
+  // lebih lama. Paling banyak tiga permintaan berjalan bersamaan.
+  const jalankan = async (t) => {
     const d = 0.4
     const kotak = [t.lon - d, t.lat + d, t.lon + d, t.lat - d].map((x) => x.toFixed(3)).join(',')
     const url = `${NOMINATIM}?format=jsonv2&countrycodes=id&limit=40&bounded=1&addressdetails=1`
@@ -239,12 +244,21 @@ export async function sapuNominatim(unit, kabar = () => {}) {
       gagalBeruntun = 0
     } catch {
       gagalBeruntun += 1
-      if (gagalBeruntun >= 8) throw new Error('Pencarian OpenStreetMap berhenti menjawab. Coba lagi nanti.')
-      await tunggu(3000)
+      if (gagalBeruntun >= 8) berhenti = new Error('Pencarian OpenStreetMap berhenti menjawab. Coba lagi nanti.')
     }
-    kabar(i + 1, tugas.length, fitur.size)
-    // Satu permintaan per detik, dihitung dari awal permintaan sebelumnya.
-    await tunggu(Math.max(0, 1050 - (Date.now() - mulai)))
+    selesai += 1
+    kabar(selesai, tugas.length, fitur.size)
   }
+
+  const berjalan = new Set()
+  for (const t of tugas) {
+    if (berhenti) throw berhenti
+    while (berjalan.size >= 3) await Promise.race(berjalan)
+    const p = jalankan(t).finally(() => berjalan.delete(p))
+    berjalan.add(p)
+    await tunggu(gagalBeruntun ? 3000 : 1050)
+  }
+  await Promise.all(berjalan)
+  if (berhenti) throw berhenti
   return [...fitur.values()]
 }

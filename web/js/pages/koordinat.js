@@ -39,7 +39,7 @@ import { amankan, angka, persen, jarakWaktu, tanggalJam } from '../lib/format.js
 import { ikon } from '../lib/ikon.js'
 import { ambil, perbarui, pesanRamah, profilSekarang } from '../lib/api.js'
 import { DARATAN, TETANGGA } from '../lib/peta-indonesia.js'
-import { tarikOsm, sapuNominatim, cocokkan, cariNominatim } from '../lib/cocok-osm.js'
+import { tarikOsm, tarikWikidata, sapuNominatim, cocokkan, cariNominatim } from '../lib/cocok-osm.js'
 
 /*
    Pemeriksaan sampai gedung (8 Desember 2026).
@@ -496,7 +496,7 @@ export function halamanKoordinat({ keadaan, isi }) {
           </span>
         </label>
         <a class="mini-teks" target="_blank" rel="noopener noreferrer"
-           href="https://www.openstreetmap.org/${amankan(b.fitur.id.replace('/', '/'))}">lihat</a>
+           href="${b.fitur.id.startsWith('wikidata/') ? `https://www.wikidata.org/wiki/${amankan(b.fitur.id.slice(9))}` : `https://www.openstreetmap.org/${amankan(b.fitur.id)}`}">lihat</a>
       </li>`
     let isiKartu = ''
     if (o.status === 'diam') {
@@ -504,7 +504,7 @@ export function halamanKoordinat({ keadaan, isi }) {
         <p class="ket">Menarik seluruh Lapas, Rutan, LPKA, dan Bapas yang sudah dipetakan sampai
           gedungnya di OpenStreetMap, lalu mencocokkannya dengan nama unit di sini. Unit yang sudah
           diperiksa petugas tidak disentuh. Hasilnya ditinjau dulu sebelum diterapkan.</p>
-        <button class="tbl utama" data-aksi="osm-mulai">${ikon('sinkron')}Cocokkan otomatis dengan OpenStreetMap</button>`
+        <button class="tbl utama" data-aksi="osm-mulai">${ikon('sinkron')}Cocokkan otomatis (Wikidata dan OpenStreetMap)</button>`
     } else if (o.status === 'memuat') {
       isiKartu = `<p class="ket">${ikon('sinkron')} <span data-peran="osm-kabar">${amankan(o.pesan || 'Menarik data OpenStreetMap… biasanya 20–60 detik.')}</span></p>
         <p class="mini-teks samar-teks">Biarkan halaman ini tetap terbuka sampai selesai.</p>`
@@ -535,7 +535,7 @@ export function halamanKoordinat({ keadaan, isi }) {
         <p class="mini-teks samar-teks" style="margin-top:8px">Titik yang diterapkan bermutu
           "Alamat gedung" dan tetap tercatat belum diperiksa, sampai petugas menandainya.</p>`
     }
-    return kartu({ judul: 'Pencocokan otomatis dengan OpenStreetMap', isi: isiKartu })
+    return kartu({ judul: 'Pencocokan otomatis dengan Wikidata dan OpenStreetMap', isi: isiKartu })
   }
 
   async function mulaiOsm() {
@@ -544,21 +544,33 @@ export function halamanKoordinat({ keadaan, isi }) {
     o.pesan = ''
     gambar()
     try {
-      let fitur
+      // Wikidata dulu (cepat, lengkap untuk Lapas/Rutan/LPKA), ditambah
+      // OpenStreetMap bila terjangkau (lebih banyak Bapas). Penyisiran
+      // Nominatim yang lambat hanya dipakai bila keduanya gagal.
+      const fitur = []
+      let adaSumber = false
       try {
-        fitur = await tarikOsm()
-      } catch {
-        // Overpass tidak bisa dipakai dari jaringan ini: beralih ke Nominatim.
+        fitur.push(...await tarikWikidata())
+        adaSumber = true
+      } catch { /* lanjut ke sumber lain */ }
+      o.pesan = `Wikidata: ${angka(fitur.length)} tempat. Mencoba OpenStreetMap…`
+      gambar()
+      try {
+        fitur.push(...await tarikOsm())
+        adaSumber = true
+      } catch { /* Overpass tidak terjangkau */ }
+      if (!adaSumber) {
         const calonSapu = keadaanKoordinat.unit.filter((u) => !u.coordinate_verified_at)
-        fitur = await sapuNominatim(calonSapu, (i, n, ketemu) => {
-          o.pesan = `Overpass tidak terjangkau; menyisir lewat pencarian OpenStreetMap ${i}/${n} wilayah · ${ketemu} tempat ditemukan. Perkiraan ${Math.ceil(((n - i) * 1.1) / 60)} menit lagi.`
+        fitur.push(...await sapuNominatim(calonSapu, (i, n, ketemu) => {
+          o.pesan = `Menyisir lewat pencarian OpenStreetMap ${i}/${n} wilayah · ${ketemu} tempat ditemukan. Perkiraan ${Math.ceil(((n - i) * 1.1) / 60)} menit lagi.`
           const el = isi.querySelector('[data-peran="osm-kabar"]')
           if (el) el.textContent = o.pesan
-        })
+        }))
       }
       o.pesan = `Mencocokkan ${angka(fitur.length)} tempat dari OpenStreetMap…`
       gambar()
-      const calon = keadaanKoordinat.unit.filter((u) => !u.coordinate_verified_at)
+      // Yang sudah diperiksa petugas atau sudah bertitik gedung tidak disentuh.
+      const calon = keadaanKoordinat.unit.filter((u) => !u.coordinate_verified_at && u.coordinate_quality !== 'Alamat gedung')
       o.hasil = cocokkan(calon, fitur)
       o.pilih = new Set(o.hasil.kuat.map((b) => b.unit.id))
       o.status = 'selesai'
@@ -586,7 +598,7 @@ export function halamanKoordinat({ keadaan, isi }) {
           latitude: Number(b.fitur.lat.toFixed(6)),
           longitude: Number(b.fitur.lon.toFixed(6)),
           coordinate_quality: 'Alamat gedung',
-          coordinate_source: `OpenStreetMap: ${b.fitur.nama} (${b.fitur.id})`,
+          coordinate_source: `${b.fitur.id.startsWith('wikidata/') ? 'Wikidata' : 'OpenStreetMap'}: ${b.fitur.nama} (${b.fitur.id})`,
           coordinate_score: Number(b.nilai.toFixed(2)),
           updated_at: new Date().toISOString(),
         }

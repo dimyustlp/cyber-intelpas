@@ -30,6 +30,12 @@ area["ISO3166-1"="ID"][admin_level=2]->.id;
 out center tags;`
 
 const GANTI = [
+  // Kelas ditulis dengan banyak cara: "Kelas II B", "Klas IIA", "Kls 2B", "Kelas II-A", "Tingkat II".
+  [/\b(kelas|klas|kls|tingkat)\s*(i{1,3}|iv|[1-4])\s*[-. ]?\s*([ab])?\b/g, ' '],
+  [/\b(permasyarakatan|pemasyaraktan|pemasyarakataan|permasyarkatan)\b/g, 'pemasyarakatan'],
+  [/\blp\b/g, ' lapas '],
+  [/\blpp\b/g, ' lapas perempuan '],
+  [/\bprison\b/g, ' '],
   [/lembaga pembinaan khusus anak/g, ' lpka '],
   [/lembaga pemasyarakatan/g, ' lapas '],
   [/cabang rumah tahanan negara|cabang rumah tahanan|cabang rutan|cabrutan/g, ' cabrut '],
@@ -41,7 +47,7 @@ const GANTI = [
 
 const JENIS = ['lpka', 'cabrut', 'lapas', 'rutan', 'bapas']
 const PENANDA = ['perempuan', 'narkotika', 'terbuka', 'pemuda', 'anak']
-const ABAIKAN = new Set(['kelas', 'i', 'ii', 'iia', 'iib', 'iii', 'iv', 'negara', 'kls', 'klas',
+const ABAIKAN = new Set(['kelas', 'i', 'ii', 'iia', 'iib', 'iii', 'iv', 'negara', 'kls', 'klas', 'ke',
   'kab', 'kabupaten', 'kota', 'khusus', 'dan', 'di', 'the', 'prison', 'penjara', 'kantor', 'upt'])
 
 /** Memecah nama menjadi jenis, penanda, dan kata tempat. */
@@ -261,4 +267,42 @@ export async function sapuNominatim(unit, kabar = () => {}) {
   await Promise.all(berjalan)
   if (berhenti) throw berhenti
   return [...fitur.values()]
+}
+
+export const WIKIDATA = 'https://query.wikidata.org/sparql'
+
+/**
+ * Sumber utama sejak 8 Desember 2026: Wikidata memuat hampir 500 Lapas, Rutan,
+ * dan LPKA di Indonesia beserta koordinat gedungnya (data CC0, boleh
+ * disimpan). Satu permintaan, beberapa detik.
+ */
+export async function tarikWikidata() {
+  const kueri = `SELECT ?i ?l ?c WHERE {
+    { ?i wdt:P31/wdt:P279* wd:Q40357 } UNION
+    { ?i rdfs:label ?x FILTER(lang(?x) = "id" && REGEX(?x, "^(lapas|rutan|lpka|bapas|lembaga pemasyarakatan|rumah tahanan|balai pemasyarakatan|cabang rutan|lembaga pembinaan khusus anak)", "i")) }
+    ?i wdt:P17 wd:Q252; wdt:P625 ?c.
+    OPTIONAL { ?i rdfs:label ?l FILTER(lang(?l) = "id") }
+  }`
+  const r = await fetch(`${WIKIDATA}?format=json&query=${encodeURIComponent(kueri)}`, {
+    headers: { Accept: 'application/sparql-results+json' },
+  })
+  if (!r.ok) throw new Error(`Wikidata menjawab ${r.status}.`)
+  const json = await r.json()
+  const peta = new Map()
+  for (const b of json.results?.bindings || []) {
+    const m = /Point\((-?[\d.]+) (-?[\d.]+)\)/.exec(b.c?.value || '')
+    const nama = b.l?.value
+    if (!m || !nama) continue
+    const id = `wikidata/${b.i.value.split('/').pop()}`
+    peta.set(id, {
+      id,
+      nama,
+      lat: Number(m[2]),
+      lon: Number(m[1]),
+      penjara: true,
+      urai: [urai(nama)],
+      alamat: '',
+    })
+  }
+  return [...peta.values()]
 }

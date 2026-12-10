@@ -34,6 +34,24 @@ import { penggunaDemo, KANWIL_DEMO } from '../lib/demo.js'
 /** Sama persis dengan pola di Edge Function. Yang menolak tetap peladen. */
 const POLA_USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/
 
+/** Kunci pencocokan nama unit: huruf kecil, spasi dirapikan. */
+function kunciUnit(nama) {
+  return String(nama || '').toLowerCase().replace(/\s+/g, ' ').trim()
+}
+
+/*
+   Kanwil terisi otomatis dari unit (10 Desember 2026).
+
+   Setiap UPT hanya punya satu kantor wilayah di data induk, jadi menyuruh
+   penerbit mengetik keduanya hanya membuka peluang keduanya tidak cocok:
+   akun Lapas Kediri yang tercatat di Kanwil Jawa Tengah tidak melihat satu
+   berita pun. Begitu nama unit dikenali, kanwilnya diisi dari data induk dan
+   nama unitnya dirapikan ke ejaan resmi.
+*/
+function cocokkanUnit(nilai) {
+  return keadaanPengguna.uptKanwil.get(kunciUnit(nilai)) || null
+}
+
 const keadaanPengguna = {
   dimuat: false,
   daftar: [],
@@ -52,6 +70,8 @@ const keadaanPengguna = {
   uptBaru: '',
   /** Nama unit di wilayah penerbit, untuk daftar bantu pada kolom unit. */
   upt: [],
+  /** Nama unit (huruf kecil) -> { nama, kanwil } dari data induk, untuk mengisi kanwil otomatis. */
+  uptKanwil: new Map(),
   /** Hasil penerbitan terakhir — ditampilkan sekali, lalu hilang. */
   terbit: null,
 }
@@ -175,9 +195,13 @@ function barisPengguna(u, sedangDisunting, kanwil, bolehSunting) {
           <div class="kisi kisi-2" style="gap:12px;margin-top:12px">
             <div class="isian">
               <label for="p-upt">Unit pelaksana teknis</label>
-              <input class="masukan" id="p-upt" value="${amankan(u.assigned_upt || '')}"
-                     placeholder="Kosongkan bila tidak dibatasi ke satu unit">
-              <div class="ket">Bila diisi, pengguna ini hanya melihat berita unit tersebut.</div>
+              <input class="masukan" id="p-upt" value="${amankan(u.assigned_upt || '')}" list="daftar-upt-sunting"
+                     autocomplete="off" placeholder="Kosongkan bila tidak dibatasi ke satu unit">
+              <datalist id="daftar-upt-sunting">
+                ${(keadaanPengguna.upt || []).map((x) => `<option value="${amankan(x)}"></option>`).join('')}
+              </datalist>
+              <div class="ket">Bila diisi, pengguna ini hanya melihat berita unit tersebut.
+                Kantor wilayah terisi otomatis dari unitnya.</div>
             </div>
 
             <div class="isian">
@@ -321,9 +345,9 @@ function formulirTerbit({ hanyaDaerah, wilayahTetap, daftarKanwil }) {
           <datalist id="daftar-upt-terbit">
             ${(keadaanPengguna.upt || []).map((u) => `<option value="${amankan(u)}"></option>`).join('')}
           </datalist>
-          <div class="ket">
-            Ditulis <b>persis</b> seperti pada data induk UPT. Petugas ini hanya melihat berita
-            unit ini — salah satu huruf saja berarti layarnya kosong selamanya.
+          <div class="ket" id="t-ket-upt">
+            Pilih dari daftar yang muncul saat mengetik. Kantor wilayah akan terisi otomatis
+            sesuai unit yang dipilih.
           </div>
         </div>` : `
         <div class="isian">
@@ -515,8 +539,14 @@ export function halamanPengguna({ keadaan, isi }) {
     const username = nilai('#t-username').trim().toLowerCase()
     // Sama seperti pada formulir suntingan: kata "NULL" yang diketik adalah
     // ketiadaan nilai, bukan nama kantor wilayah. Lihat `kosongkan()`.
-    const kanwil = kosongkan(nilai('#t-kanwil')) || ''
-    const upt = kosongkan(nilai('#t-upt')) || ''
+    let kanwil = kosongkan(nilai('#t-kanwil')) || ''
+    let upt = kosongkan(nilai('#t-upt')) || ''
+    // Unit yang dikenali menentukan kanwilnya sendiri, dan ejaannya dirapikan.
+    const unitDikenali = adalahUnit(peran) ? cocokkanUnit(upt) : null
+    if (unitDikenali) {
+      upt = unitDikenali.nama
+      if (!isi.querySelector('#t-kanwil-tampil')) kanwil = unitDikenali.kanwil
+    }
     const jabatan = nilai('#t-jabatan').trim()
     const sandi = nilai('#t-sandi')
     const sandi2 = nilai('#t-sandi2')
@@ -623,8 +653,14 @@ export function halamanPengguna({ keadaan, isi }) {
     if (!u) return
 
     const peranBaru = isi.querySelector('#p-peran')?.value || u.role
+    let uptBaru = kosongkan(isi.querySelector('#p-upt')?.value)
+    const unitSunting = cocokkanUnit(uptBaru)
+    if (unitSunting) {
+      uptBaru = unitSunting.nama
+      const el = isi.querySelector('#p-kanwil')
+      if (el) el.value = unitSunting.kanwil
+    }
     const kanwilBaru = kosongkan(isi.querySelector('#p-kanwil')?.value)
-    const uptBaru = kosongkan(isi.querySelector('#p-upt')?.value)
     const aktifBaru = isi.querySelector('#p-aktif')?.value !== 'nonaktif'
 
     if (adalahEksternal(peranBaru) && !kanwilBaru) {
@@ -758,10 +794,37 @@ export function halamanPengguna({ keadaan, isi }) {
       pasang('#t-username', simpanan.username)
       pasang('#t-jabatan', simpanan.jabatan)
       pasang('#t-kanwil', simpanan.kanwil)
+      const uptEl = isi.querySelector('#t-upt')
+      if (uptEl?.value) isiKanwilOtomatis(uptEl)
     }
   })
 
+  // Begitu nama unit dikenali (dipilih dari daftar atau diketik lengkap),
+  // kolom kantor wilayah diisi dari data induk.
+  const isiKanwilOtomatis = (masukan) => {
+    const cocok = cocokkanUnit(masukan.value)
+    const idKanwil = masukan.id === 't-upt' ? '#t-kanwil' : '#p-kanwil'
+    const kanwilEl = isi.querySelector(idKanwil)
+    if (!cocok || !kanwilEl) return
+    if (masukan.value !== cocok.nama) masukan.value = cocok.nama
+    if (masukan.id === 't-upt') keadaanPengguna.uptBaru = cocok.nama
+    if (isi.querySelector('#t-kanwil-tampil') && masukan.id === 't-upt') return
+    if (kanwilEl.value !== cocok.kanwil) {
+      kanwilEl.value = cocok.kanwil
+      kanwilEl.disabled = false
+      kanwilEl.classList.add('terisi-otomatis')
+      setTimeout(() => kanwilEl.classList.remove('terisi-otomatis'), 1400)
+    }
+    const ket = masukan.id === 't-upt' ? isi.querySelector('#t-ket-kanwil') : null
+    if (ket) ket.textContent = `Terisi otomatis: ${cocok.nama} berada di ${cocok.kanwil}.`
+  }
+
+  isi.addEventListener('change', (ev) => {
+    if (ev.target.id === 't-upt' || ev.target.id === 'p-upt') isiKanwilOtomatis(ev.target)
+  })
+
   isi.addEventListener('input', (ev) => {
+    if (ev.target.id === 't-upt' || ev.target.id === 'p-upt') isiKanwilOtomatis(ev.target)
     if (ev.target.id === 't-upt') keadaanPengguna.uptBaru = ev.target.value
     if (ev.target.id === 'p-cari') { keadaanPengguna.cari = ev.target.value; terapkanCari() }
   })
@@ -811,6 +874,8 @@ export function halamanPengguna({ keadaan, isi }) {
         : penggunaDemo()
       keadaanPengguna.kanwil = [KANWIL_DEMO, 'Kanwil Jawa Tengah', 'Kanwil Jawa Timur']
       keadaanPengguna.upt = ['Lapas Kelas IIA Kediri', 'Lapas Kelas IIB Blitar', 'LPKA Kelas I Blitar']
+      keadaanPengguna.uptKanwil = new Map(keadaanPengguna.upt.map((n) =>
+        [kunciUnit(n), { nama: n, kanwil: 'Kantor Wilayah Ditjenpas Jawa Timur' }]))
       keadaanPengguna.dimuat = true
       gambar()
       return
@@ -842,6 +907,8 @@ export function halamanPengguna({ keadaan, isi }) {
         ? unit.filter((u) => u.kanwil === wilayahSaya)
         : unit
       keadaanPengguna.upt = [...new Set(relevan.map((u) => u.nama_upt).filter(Boolean))].sort()
+      keadaanPengguna.uptKanwil = new Map(unit.filter((u) => u.nama_upt && u.kanwil)
+        .map((u) => [kunciUnit(u.nama_upt), { nama: u.nama_upt, kanwil: u.kanwil }]))
     } catch {
       keadaanPengguna.kanwil = []
       keadaanPengguna.upt = []

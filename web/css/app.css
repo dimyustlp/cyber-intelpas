@@ -318,6 +318,7 @@ code, .mono, .angka {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -426,7 +427,7 @@ code, .mono, .angka {
 .kaki-samping {
   flex: none;
   border-top: 1px solid var(--line-2);
-  padding: 10px 12px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1102,6 +1103,11 @@ table.tabel .judul-sel {
     position: fixed;
     left: 0; top: 0; bottom: 0;
     width: 250px;
+    /* Tinggi mengikuti top/bottom, bukan 100vh. Di Safari iPhone 100vh lebih
+       tinggi dari layar yang terlihat, sehingga kaki laci (profil dan tombol
+       keluar) jatuh di balik bilah alamat dan tidak bisa disentuh. */
+    height: auto;
+    max-height: 100dvh;
     z-index: 50;
     transform: translateX(-100%);
     transition: transform var(--sedang-durasi);

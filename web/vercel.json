@@ -64,5 +64,10 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/laporan-harian.mjs": {
+      "maxDuration": 60
+    }
+  }
 }

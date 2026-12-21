@@ -6,6 +6,11 @@
   "description": "Sistem Manajemen Intelijen Pemberitaan Pemasyarakatan",
   "scripts": {
     "uji": "node tools/uji-mesin.mjs",
-    "sajikan": "node tools/server-lokal.mjs"
+    "sajikan": "node tools/server-lokal.mjs",
+    "susun-api-laporan": "node tools/susun-api-laporan.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0",
+    "pdf-lib": "1.17.1"
   }
 }

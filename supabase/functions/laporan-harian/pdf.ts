@@ -217,12 +217,15 @@ class Kanvas {
 
 type Ikhtisar = Record<string, number>
 
-function bagianKop(k: Kanvas, hari: string, nomor: string, keadaan: { label: string, warna: ReturnType<typeof rgb> }) {
+function bagianKop(k: Kanvas, hari: string, nomor: string, keadaan: { label: string, warna: ReturnType<typeof rgb> }, wilayah = '') {
   k.teks('KEMENTERIAN IMIGRASI DAN PEMASYARAKATAN', { ukuran: 7.5, warna: WARNA.redup, jarak: 10 })
   k.teks('DIREKTORAT JENDERAL PEMASYARAKATAN  |  DIREKTORAT PENGAMANAN DAN INTELIJEN',
     { ukuran: 7.5, warna: WARNA.redup, jarak: 14 })
 
   k.teks('Laporan Harian Pemberitaan Negatif', { ukuran: 17, tebal: true, warna: WARNA.biru, jarak: 22 })
+  // Laporan wilayah: satu baris penanda di bawah judul, supaya lampiran yang
+  // diteruskan ke grup lain tidak terbaca sebagai laporan nasional.
+  if (wilayah) k.teks(`Wilayah ${amankanTeks(wilayah)}`, { ukuran: 11, tebal: true, jarak: 16 })
   k.teks(`${nomor}   ·   ${hari}`, { ukuran: 9, warna: WARNA.redup, jarak: 16 })
 
   k.teks(keadaan.label, { ukuran: 10.5, tebal: true, warna: keadaan.warna, jarak: 16 })
@@ -428,12 +431,14 @@ export type BahanLaporan = {
   rincian: unknown
   /** Lembar infografis sebagai SVG. Bila kosong, laporan disusun tanpa halaman lembar. */
   svgLembar?: string
+  /** Nama kanwil untuk laporan wilayah. Kosong berarti laporan nasional. */
+  wilayah?: string
 }
 
 /** Menyusun seluruh laporan dan mengembalikannya sebagai base64. */
 export async function susunPdf(bahan: BahanLaporan): Promise<{ base64: string, halaman: number, bita: number, peristiwa: number, lembar: boolean }> {
   const doc = await PDFDocument.create()
-  doc.setTitle(`Laporan Harian Pemberitaan Negatif ${bahan.hari}`)
+  doc.setTitle(`Laporan Harian Pemberitaan Negatif ${bahan.wilayah ? `${bahan.wilayah} ` : ''}${bahan.hari}`)
   doc.setAuthor('Trans-Siber PAS - Direktorat Pengamanan dan Intelijen')
   doc.setSubject('Laporan intelijen pemberitaan pemasyarakatan')
   doc.setProducer('Trans-Siber PAS')
@@ -474,7 +479,7 @@ export async function susunPdf(bahan: BahanLaporan): Promise<{ base64: string, h
       ? { label: 'PERLU DICERMATI', warna: WARNA.jingga }
       : { label: 'TERKENDALI', warna: WARNA.biru }
 
-  bagianKop(k, bahan.hari, bahan.nomor, keadaan)
+  bagianKop(k, bahan.hari, bahan.nomor, keadaan, bahan.wilayah ?? '')
   bagianIkhtisar(k, ikh, bahan.pembanding ?? {})
   const nPeristiwa = bagianUraian(k, bahan.rincian)
   bagianKaki(k, bahan.dibuat, halamanLembar)

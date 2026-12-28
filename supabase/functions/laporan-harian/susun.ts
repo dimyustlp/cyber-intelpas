@@ -86,11 +86,17 @@ export interface BahanSusun {
   total: number
   negatif: number
   mulai: number
+  /** Nama kanwil untuk laporan wilayah; kosong untuk laporan nasional. */
+  wilayah?: string
 }
 
 export async function susunLaporan(bahan: BahanSusun) {
   const { jenis, hari, awalPeriode, akhirPeriode, ikhtisar, pembanding, rincian,
     beritaPeriode, unitInduk, total, negatif, mulai } = bahan
+  const wilayah = String(bahan.wilayah ?? '').trim()
+  const akhiranBerkas = wilayah
+    ? `-${wilayah.replace(/^Kantor Wilayah Ditjenpas\s*/i, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+    : ''
 
 
   /*
@@ -137,13 +143,14 @@ export async function susunLaporan(bahan: BahanSusun) {
     pembanding,
     rincian,
     svgLembar,
+    wilayah,
   })
 
   const namaBerkas = jenis === 'mingguan'
-    ? `Laporan-Mingguan-Trans-Siber-PAS-${awalPeriode}_sd_${akhirPeriode}.pdf`
-    : `Laporan-Harian-Trans-Siber-PAS-${hari}.pdf`
+    ? `Laporan-Mingguan-Trans-Siber-PAS${akhiranBerkas}-${awalPeriode}_sd_${akhirPeriode}.pdf`
+    : `Laporan-Harian-Trans-Siber-PAS${akhiranBerkas}-${hari}.pdf`
   const keterangan = amankanTeks(
-    `Laporan ${namaJenis} ${judulPeriode} - ${negatif} dari ${total} publikasi bersentimen negatif, `
+    `Laporan ${namaJenis}${wilayah ? ` ${wilayah}` : ''} ${judulPeriode} - ${negatif} dari ${total} publikasi bersentimen negatif, `
     + `diuraikan menurut kelompok isu.`,
   )
 
@@ -152,6 +159,7 @@ export async function susunLaporan(bahan: BahanSusun) {
     hari,
     nomor,
     jenis,
+    wilayah: wilayah || null,
     periode: { mulai: awalPeriode, selesai: akhirPeriode },
     angka: {
       total,

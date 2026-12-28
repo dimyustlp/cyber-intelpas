@@ -70,7 +70,7 @@ export async function POST(permintaan: Request) {
 
   try {
     let dokumen: Array<Record<string, string>> = []
-    let ringkas: Record<string, unknown> = { ok: true, hari, jenis, angka: { total, negatif } }
+    let ringkas: Record<string, unknown> = { ok: true, hari, jenis, wilayah: b?.wilayah ?? null, angka: { total, negatif } }
 
     // Hari tanpa publikasi: pesan ringkas tetap terkirim, tanpa lampiran.
     if (total > 0) {
@@ -78,6 +78,7 @@ export async function POST(permintaan: Request) {
         jenis, hari, awalPeriode: awal, akhirPeriode: hari, ikhtisar, pembanding,
         rincian: b?.rincian ?? {}, beritaPeriode: Array.isArray(b?.berita) ? b.berita : [],
         unitInduk: Array.isArray(b?.unit) ? b.unit : [], total, negatif, mulai,
+        wilayah: String(b?.wilayah ?? ''),
       })
       ringkas = hasil.ringkas as Record<string, unknown>
       dokumen = [{ nama: hasil.namaBerkas, isi_base64: hasil.pdf.base64, keterangan: hasil.keterangan }]

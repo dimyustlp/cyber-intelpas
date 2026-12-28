@@ -22910,13 +22910,14 @@ var Kanvas = class {
     });
   }
 };
-function bagianKop(k, hari, nomor, keadaan) {
+function bagianKop(k, hari, nomor, keadaan, wilayah = "") {
   k.teks("KEMENTERIAN IMIGRASI DAN PEMASYARAKATAN", { ukuran: 7.5, warna: WARNA.redup, jarak: 10 });
   k.teks(
     "DIREKTORAT JENDERAL PEMASYARAKATAN  |  DIREKTORAT PENGAMANAN DAN INTELIJEN",
     { ukuran: 7.5, warna: WARNA.redup, jarak: 14 }
   );
   k.teks("Laporan Harian Pemberitaan Negatif", { ukuran: 17, tebal: true, warna: WARNA.biru, jarak: 22 });
+  if (wilayah) k.teks(`Wilayah ${amankanTeks(wilayah)}`, { ukuran: 11, tebal: true, jarak: 16 });
   k.teks(`${nomor}   \xB7   ${hari}`, { ukuran: 9, warna: WARNA.redup, jarak: 16 });
   k.teks(keadaan.label, { ukuran: 10.5, tebal: true, warna: keadaan.warna, jarak: 16 });
   k.garis(WARNA.biru, 1.2);
@@ -23067,7 +23068,7 @@ function bagianKaki(k, dibuat, geser = 0) {
 }
 async function susunPdf(bahan) {
   const doc = await import_pdf_lib_1_172.PDFDocument.create();
-  doc.setTitle(`Laporan Harian Pemberitaan Negatif ${bahan.hari}`);
+  doc.setTitle(`Laporan Harian Pemberitaan Negatif ${bahan.wilayah ? `${bahan.wilayah} ` : ""}${bahan.hari}`);
   doc.setAuthor("Trans-Siber PAS - Direktorat Pengamanan dan Intelijen");
   doc.setSubject("Laporan intelijen pemberitaan pemasyarakatan");
   doc.setProducer("Trans-Siber PAS");
@@ -23083,7 +23084,7 @@ async function susunPdf(bahan) {
   const k = new Kanvas(doc, reguler, tebal);
   const ikh = bahan.ikhtisar ?? {};
   const keadaan = (ikh.kritis ?? 0) > 0 ? { label: "PERLU PERHATIAN SEGERA", warna: WARNA.merah } : (ikh.tinggi ?? 0) > 0 || (ikh.total ? (ikh.negatif ?? 0) / ikh.total >= 0.35 : false) ? { label: "PERLU DICERMATI", warna: WARNA.jingga } : { label: "TERKENDALI", warna: WARNA.biru };
-  bagianKop(k, bahan.hari, bahan.nomor, keadaan);
+  bagianKop(k, bahan.hari, bahan.nomor, keadaan, bahan.wilayah ?? "");
   bagianIkhtisar(k, ikh, bahan.pembanding ?? {});
   const nPeristiwa = bagianUraian(k, bahan.rincian);
   bagianKaki(k, bahan.dibuat, halamanLembar);
@@ -26846,6 +26847,8 @@ async function susunLaporan(bahan) {
     negatif,
     mulai
   } = bahan;
+  const wilayah = String(bahan.wilayah ?? "").trim();
+  const akhiranBerkas = wilayah ? `-${wilayah.replace(/^Kantor Wilayah Ditjenpas\s*/i, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "")}` : "";
   let svgLembar = "";
   let galatLembar = null;
   try {
@@ -26877,17 +26880,19 @@ async function susunLaporan(bahan) {
     ikhtisar,
     pembanding,
     rincian,
-    svgLembar
+    svgLembar,
+    wilayah
   });
-  const namaBerkas = jenis === "mingguan" ? `Laporan-Mingguan-Trans-Siber-PAS-${awalPeriode}_sd_${akhirPeriode}.pdf` : `Laporan-Harian-Trans-Siber-PAS-${hari}.pdf`;
+  const namaBerkas = jenis === "mingguan" ? `Laporan-Mingguan-Trans-Siber-PAS${akhiranBerkas}-${awalPeriode}_sd_${akhirPeriode}.pdf` : `Laporan-Harian-Trans-Siber-PAS${akhiranBerkas}-${hari}.pdf`;
   const keterangan = amankanTeks(
-    `Laporan ${namaJenis} ${judulPeriode} - ${negatif} dari ${total} publikasi bersentimen negatif, diuraikan menurut kelompok isu.`
+    `Laporan ${namaJenis}${wilayah ? ` ${wilayah}` : ""} ${judulPeriode} - ${negatif} dari ${total} publikasi bersentimen negatif, diuraikan menurut kelompok isu.`
   );
   const ringkas = {
     ok: true,
     hari,
     nomor,
     jenis,
+    wilayah: wilayah || null,
     periode: { mulai: awalPeriode, selesai: akhirPeriode },
     angka: {
       total,
@@ -26950,7 +26955,7 @@ async function POST(permintaan) {
   const tujuan = Array.isArray(b?.tujuan) ? [...new Set(b.tujuan.map((t) => String(t ?? "").trim()).filter(Boolean))] : [];
   try {
     let dokumen = [];
-    let ringkas = { ok: true, hari, jenis, angka: { total, negatif } };
+    let ringkas = { ok: true, hari, jenis, wilayah: b?.wilayah ?? null, angka: { total, negatif } };
     if (total > 0) {
       const hasil = await susunLaporan({
         jenis,
@@ -26964,7 +26969,8 @@ async function POST(permintaan) {
         unitInduk: Array.isArray(b?.unit) ? b.unit : [],
         total,
         negatif,
-        mulai
+        mulai,
+        wilayah: String(b?.wilayah ?? "")
       });
       ringkas = hasil.ringkas;
       dokumen = [{ nama: hasil.namaBerkas, isi_base64: hasil.pdf.base64, keterangan: hasil.keterangan }];

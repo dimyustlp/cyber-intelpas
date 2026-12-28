@@ -245,8 +245,120 @@ import { kenaliPenerbit } from './penerbit.js'
      "selundup", dan kaidah "temuan di dalam blok" kini mengecualikan
      pencegatan eksternal yang digagalkan petugas: peristiwanya keberhasilan
      pengamanan, bukan barang yang lolos.
+
+   v4.7 (28 Desember 2026) — berita positif yang tercatat negatif. Dua sebab,
+   keduanya terukur pada arsip Desember:
+
+   - Kata isu di dalam kalimat PENCEGAHAN dibaca sebagai kejadian. "Perketat
+     pengamanan untuk mencegah pelarian, kerusuhan, dan penyelundupan
+     narkoba", "sosialisasi bahaya narkoba", "deklarasi anti pungli",
+     "razia ... tidak ditemukan barang terlarang" semuanya menjadi 6.1, 2.2,
+     atau 3.x Negatif. Sekarang kata isu sesudah penanda pencegahan
+     (cegah, antisipasi, bahaya, berantas, anti, bebas dari, tidak
+     ditemukan, nihil, sosialisasi, rehabilitasi, pemusnahan, dst.)
+     disamarkan sebelum dinilai — kecuali penanda itu didahului "gagal",
+     "lalai", atau "tidak mampu", yang justru menandai kejadian.
+   - Judul yang jelas kegiatan positif kalah oleh LATAR di ringkasan. "Lapas
+     Merauke Usulkan 250 Narapidana Terima Remisi Natal" tercatat 1.1
+     Pelarian karena ringkasannya menyebut pelarian awal bulan. Sekarang bila
+     judul sendiri dinilai kegiatan positif (kategori 8) dan judul tidak
+     memuat satu pun penanda negatif, latar di ringkasan tidak lagi
+     membalikkan beritanya — kecuali ringkasan melaporkan TEMUAN razia, yang
+     tetap peristiwa.
 */
-const VERSI_MESIN = 'aturan-v4.6'
+const VERSI_MESIN = 'aturan-v4.7'
+
+/* ------------------------------------------------------- kalimat pencegahan */
+
+/** Kata yang menandai bahwa kata isu sesudahnya sedang dicegah, bukan terjadi. */
+const PENANDA_PENCEGAHAN = [
+  'cegah', 'mencegah', 'pencegahan', 'dicegah', 'antisipasi', 'mengantisipasi', 'antisipatif',
+  'hindari', 'menghindari', 'jauhi', 'menjauhi', 'bahaya', 'berantas', 'memberantas',
+  'pemberantasan', 'anti', 'perangi', 'memerangi',
+  'waspada', 'mewaspadai', 'kewaspadaan', 'meminimalisir', 'meminimalkan', 'menekan',
+  'sosialisasi', 'penyuluhan', 'edukasi', 'rehabilitasi', 'pemusnahan', 'memusnahkan',
+  'musnahkan', 'dimusnahkan', 'deklarasi', 'pakta', 'zero', 'nihil',
+  'steril', 'sterilisasi', 'deteksi', 'mendeteksi', 'memastikan', 'menjaga',
+]
+
+/** Frasa dua kata yang juga menandai pencegahan atau hasil yang bersih. */
+const FRASA_PENCEGAHAN = [
+  'tidak ditemukan', 'tidak ada', 'tidak terdapat', 'bersih dari', 'bebas dari',
+  'hasilnya nihil', 'hasil nihil', 'upaya preventif', 'langkah preventif',
+]
+
+/**
+ * Kata yang hanya menandai pencegahan bila langsung diikuti kata isu: "bebas
+ * narkoba", "tanpa HP". "Napi bebas main HP" adalah kejadian, bukan pencegahan.
+ */
+const PENANDA_RAPAT = ['bebas', 'tanpa', 'steril']
+
+/** Kata di depan penanda yang membalik maknanya: pencegahan yang GAGAL adalah kejadian. */
+const PEMBATAL_PENCEGAHAN = ['gagal', 'lalai', 'mampu', 'kecolongan', 'luput', 'sulit', 'abai']
+
+/** Kata isu yang dinetralkan bila jatuh di dalam jendela pencegahan. */
+const KATA_ISU_DICEGAH = new Set([
+  'kabur', 'pelarian', 'melarikan', 'larikan', 'narkoba', 'narkotika', 'sabu', 'sabusabu',
+  'ganja', 'ekstasi', 'pil', 'obat', 'hp', 'handphone', 'ponsel', 'telepon', 'gawai',
+  'ilegal', 'pungli', 'pungutan', 'liar', 'suap', 'korupsi', 'gratifikasi', 'kerusuhan',
+  'rusuh', 'perkelahian', 'bentrok', 'keributan', 'penyelundupan', 'selundup', 'menyelundupkan',
+  'diselundupkan', 'peredaran', 'penyalahgunaan', 'judi', 'perjudian', 'penipuan', 'kekerasan',
+  'pemerasan', 'halinar', 'terlarang', 'senjata', 'tajam', 'sajam', 'miras', 'kebakaran',
+  'pelanggaran', 'gangguan', 'radikalisme', 'terorisme', 'penyiksaan', 'bullying', 'perundungan',
+  'pelecehan', 'kriminal', 'kejahatan', 'online', 'daring', 'jaringan', 'barang', 'bom',
+])
+
+const JENDELA_PENCEGAHAN = 8
+
+/** Kata di sekitar frasa kegiatan yang menandai kegiatannya gagal atau kebobolan. */
+const PEMBATAL_KEGIATAN = new Set([
+  ...PEMBATAL_PENCEGAHAN, 'dibubarkan', 'bubar', 'lolos', 'bobol', 'jebol', 'kebobolan', 'kecolongan',
+])
+
+/** Kata yang memutus jendela: sesudahnya kalimat bercerita tentang kejadian lain. */
+const PEMUTUS_PENCEGAHAN = new Set([
+  'terjadi', 'pecah', 'dibubarkan', 'berujung', 'namun', 'tetapi', 'tapi', 'justru',
+  'malah', 'ternyata', 'sementara', 'meski', 'walau', 'kecolongan',
+])
+
+/**
+ * Menyamarkan kata isu yang berada di dalam kalimat pencegahan.
+ *
+ * Bekerja per potongan teks yang dibatasi titik (judul, salinan judul,
+ * ringkasan), supaya jendela tidak menyeberang dari satu bagian ke bagian
+ * lain. Kata yang disamarkan diganti "isudicegah" — tidak cocok dengan kata
+ * kunci mana pun, tetapi tetap menjaga jarak antarkata untuk aturan letak.
+ */
+export function samarkanPencegahan(teks) {
+  return teks.split(' . ').map((potong) => {
+    const kata = potong.split(' ')
+    const sisa = []
+    for (let i = 0; i < kata.length; i += 1) {
+      const k = kata[i]
+      const dua = i + 1 < kata.length ? `${k} ${kata[i + 1]}` : ''
+      const adaFrasa = FRASA_PENCEGAHAN.includes(dua)
+      const adaRapat = PENANDA_RAPAT.includes(k) && KATA_ISU_DICEGAH.has(kata[i + 1] ?? '')
+      const adaKata = PENANDA_PENCEGAHAN.includes(k) || adaRapat
+      if (!adaFrasa && !adaKata) continue
+      const sebelum = kata.slice(Math.max(0, i - 3), i)
+      const sesudah = kata.slice(i + 1, i + 3)
+      if ([...sebelum, ...sesudah].some((x) => PEMBATAL_PENCEGAHAN.includes(x))) continue
+      const mulai = i + (adaFrasa ? 2 : 1)
+      // Jendela memanjang selama daftar isunya berlanjut: "mencegah gangguan
+      // kamtib, termasuk pelarian, kerusuhan, dan penyelundupan narkoba".
+      let akhir = Math.min(kata.length, mulai + JENDELA_PENCEGAHAN)
+      for (let j = mulai; j < akhir; j += 1) {
+        if (PEMUTUS_PENCEGAHAN.has(kata[j])) break
+        if (KATA_ISU_DICEGAH.has(kata[j])) {
+          sisa.push(j)
+          akhir = Math.min(kata.length, Math.max(akhir, j + 4))
+        }
+      }
+    }
+    for (const j of sisa) kata[j] = 'isudicegah'
+    return kata.join(' ')
+  }).join(' . ')
+}
 
 /** Ambang skor minimum sebelum sebuah berita boleh keluar dari "Lainnya". */
 const AMBANG_SKOR = 3.0
@@ -810,7 +922,46 @@ export function tentukanPerhatian(urgensi, sentimen) {
  * @param {string} [berita.urgensi] penilaian risiko dari crawler
  * @returns {object} hasil klasifikasi lengkap dengan jejak alasannya
  */
+/**
+ * Judul yang jelas kegiatan positif tidak dibalikkan oleh latar di ringkasan.
+ *
+ * Penilaian penuh (judul + ringkasan) tetap yang utama. Judul dinilai sendiri
+ * hanya bila penilaian penuh berakhir Negatif, dan hasil judul dipakai bila
+ * KEEMPAT syarat ini terpenuhi sekaligus:
+ *   1. judul sendiri dinilai kategori 8 (kegiatan kelembagaan) dan Positif;
+ *   2. judul tidak memuat satu pun penanda negatif;
+ *   3. ringkasan tidak melaporkan temuan razia (barang terlarang ditemukan);
+ *   4. tidak ada pemicu kritis (kematian, kerusuhan, dst.) di JUDUL.
+ * Syarat 3 menjaga "Razia Kamar Hunian Lapas X" yang ringkasannya menyebut
+ * sajam ditemukan tetap tercatat sebagai temuan.
+ */
 export function klasifikasikan(berita = {}) {
+  const penuh = klasifikasikanTeks(berita)
+  if (penuh.sentimen !== 'Negatif' || !berita.ringkasan && !berita.caption_manual && !berita.raw_analysis) return penuh
+
+  const judulNormal = samarkanPencegahan(samarkanFrasa(normalkan(berita.judul || '')))
+  if (!judulNormal) return penuh
+  const konteksJudul = siapkanKonteks(judulNormal)
+  if (yangMuncul(konteksJudul, PENANDA_NEGATIF).length) return penuh
+
+  const hanyaJudul = klasifikasikanTeks({ ...berita, ringkasan: '', caption_manual: '', raw_analysis: '' })
+  if (hanyaJudul.kategori_kode !== '8' || hanyaJudul.sentimen !== 'Positif') return penuh
+
+  const bagian = [berita.judul, berita.ringkasan, berita.caption_manual || berita.raw_analysis]
+    .map((t) => normalkan(t || '')).filter(Boolean)
+  const konteksPenuh = siapkanKonteks(samarkanPencegahan(samarkanFrasa(bagian.join(' . '))))
+  if (adaTemuan(konteksPenuh)) return penuh
+
+  return {
+    ...hanyaJudul,
+    ai_confidence: Math.min(hanyaJudul.ai_confidence ?? 0.6, 0.7),
+    alasan: `${hanyaJudul.alasan} Ringkasan menyebut ${penuh.subkategori || 'isu lain'} sebagai latar, `
+      + 'tetapi judulnya kegiatan positif tanpa penanda negatif, sehingga judul yang menentukan.',
+    pesaing: [{ kode: penuh.subkategori_kode, nama: penuh.subkategori, skor: penuh.skor_tertinggi }, ...(hanyaJudul.pesaing || [])].slice(0, 3),
+  }
+}
+
+function klasifikasikanTeks(berita = {}) {
   const judul = bersihkanTeks(berita.judul)
   const ringkasan = bersihkanTeks(berita.ringkasan)
   const tambahan = bersihkanTeks(berita.caption_manual || berita.raw_analysis)
@@ -835,7 +986,7 @@ export function klasifikasikan(berita = {}) {
     .filter(Boolean)
     .map((t) => normalkan(t))
     .filter(Boolean)
-  const teksNormal = samarkanFrasa(bagian.join(' . '))
+  const teksNormal = samarkanPencegahan(samarkanFrasa(bagian.join(' . ')))
 
   if (!teksNormal || teksNormal.length < PANJANG_MINIMUM) {
     return hasilKosong('Teks terlalu pendek untuk dinilai')
@@ -951,7 +1102,16 @@ export function klasifikasikan(berita = {}) {
     const kegiatan = kegiatanTerawal(konteks)
     const letakKejadian = letakPeristiwa(konteks, peringkat[0].sub)
 
-    if (kegiatan.letak < letakKejadian) {
+    // v4.7: kegiatan yang GAGAL, dibubarkan, atau kebobolan bukan kegiatan
+    // yang patut dicatat positif. "Gagal Cegah Napi Kabur", "Sosialisasi
+    // Dibubarkan, Napi Rusuh", "Lapas Kecolongan Meski Razia Rutin" sampai
+    // v4.6 tercatat 8.x Positif karena kata kegiatannya muncul paling awal.
+    const sekitar = Number.isFinite(kegiatan.letak)
+      ? konteks.token.slice(Math.max(0, kegiatan.letak - 3), kegiatan.letak + 4)
+      : []
+    const kegiatanGagal = sekitar.some((t) => PEMBATAL_KEGIATAN.has(t))
+
+    if (kegiatan.letak < letakKejadian && !kegiatanGagal) {
       let positif = peringkat.find((p) => p.sub.kategoriKode === '8')
 
       /*

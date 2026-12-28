@@ -1,11 +1,11 @@
 -- =============================================================================
--- Laporan harian per kanwil: PDF wilayah + ringkasan nasional
+-- Laporan harian per kanwil: PDF dan angka wilayah masing-masing
 -- =============================================================================
 --
 -- Setiap grup kanwil yang terdaftar di notifikasi_rute (tingkat 'kanwil',
 -- aktif) menerima PDF berisi berita unit-unit di wilayahnya, dengan pesan
--- pengantar yang memuat angka wilayah dan angka nasional. Grup pusat tetap
--- menerima laporan nasional seperti sebelumnya.
+-- pengantar yang memuat angka wilayah saja. Grup pusat tetap menerima
+-- laporan nasional seperti sebelumnya.
 --
 -- Berita masuk ke laporan sebuah kanwil bila unitnya berada di kanwil itu,
 -- atau bila kanwil_asal-nya (hasil penduga wilayah) menunjuk kanwil itu.
@@ -119,11 +119,14 @@ begin
            'publikasi', coalesce((select jsonb_agg(e) from pilih), '[]'::jsonb))
     into v_rinci;
 
-  v_nas := coalesce(p_nasional, public.snapshot_laporan(v_awal, v_hari) -> 'ikhtisar');
-
+  -- Grup kanwil hanya menerima angka wilayahnya sendiri (permintaan pemilik
+  -- sistem 28 Desember 2026). Angka nasional tidak dicantumkan.
   v_pesan := format(E'<b>Laporan %s Wilayah</b>\n%s\n%s\n\n'
-                    '<b>Wilayah:</b> %s publikasi, %s negatif (kritis %s, tinggi %s)\n'
-                    '<b>Nasional:</b> %s publikasi, %s negatif\n\n'
+                    '<b>Publikasi:</b> %s\n'
+                    '• Negatif: %s (kritis %s, tinggi %s)\n'
+                    '• Netral/Campuran: %s\n'
+                    '• Positif: %s\n'
+                    '<b>UPT tersorot:</b> %s\n\n'
                     '%s',
                     case when v_jenis = 'mingguan' then 'Mingguan' else 'Harian' end,
                     public.esc_html(p_kanwil),
@@ -131,7 +134,7 @@ begin
                          then to_char(v_awal, 'DD-MM-YYYY') || ' s.d. ' || to_char(v_hari, 'DD-MM-YYYY')
                          else to_char(v_hari, 'DD-MM-YYYY') end,
                     v_ikh ->> 'total', v_ikh ->> 'negatif', v_ikh ->> 'kritis', v_ikh ->> 'tinggi',
-                    coalesce(v_nas ->> 'total', '0'), coalesce(v_nas ->> 'negatif', '0'),
+                    v_ikh ->> 'netral', v_ikh ->> 'positif', v_ikh ->> 'upt_tersorot',
                     case when (v_ikh ->> 'total')::int > 0
                          then 'Rincian berita negatif wilayah ada di PDF terlampir.'
                          else 'Tidak ada publikasi tentang unit di wilayah ini pada periode tersebut.' end);
@@ -174,7 +177,6 @@ begin
   v_n := 1;
   if exists (select 1 from public.notifikasi_rute where aktif and tingkat = 'kanwil') then
     v_rincian  := public.rincian_negatif_laporan(v_awal, v_hari, 2000);
-    v_nasional := public.snapshot_laporan(v_awal, v_hari) -> 'ikhtisar';
   end if;
   for r in select distinct kanwil, chat_id from public.notifikasi_rute
             where aktif and tingkat = 'kanwil' and kanwil is not null and chat_id is not null loop

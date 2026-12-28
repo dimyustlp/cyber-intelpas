@@ -24,7 +24,68 @@ PERINGKAT_URGENSI,
 } from './taksonomi.js'
 import { bersihkanTeks, normalkan, siapkanKonteks, hitungFrasa, yangMuncul, letakTerawal, letakFrasa } from './teks.js'
 import { kenaliPenerbit } from './penerbit.js'
-const VERSI_MESIN = 'aturan-v4.6'
+const VERSI_MESIN = 'aturan-v4.7'
+const PENANDA_PENCEGAHAN = [
+'cegah', 'mencegah', 'pencegahan', 'dicegah', 'antisipasi', 'mengantisipasi', 'antisipatif',
+'hindari', 'menghindari', 'jauhi', 'menjauhi', 'bahaya', 'berantas', 'memberantas',
+'pemberantasan', 'anti', 'perangi', 'memerangi',
+'waspada', 'mewaspadai', 'kewaspadaan', 'meminimalisir', 'meminimalkan', 'menekan',
+'sosialisasi', 'penyuluhan', 'edukasi', 'rehabilitasi', 'pemusnahan', 'memusnahkan',
+'musnahkan', 'dimusnahkan', 'deklarasi', 'pakta', 'zero', 'nihil',
+'steril', 'sterilisasi', 'deteksi', 'mendeteksi', 'memastikan', 'menjaga',
+]
+const FRASA_PENCEGAHAN = [
+'tidak ditemukan', 'tidak ada', 'tidak terdapat', 'bersih dari', 'bebas dari',
+'hasilnya nihil', 'hasil nihil', 'upaya preventif', 'langkah preventif',
+]
+const PENANDA_RAPAT = ['bebas', 'tanpa', 'steril']
+const PEMBATAL_PENCEGAHAN = ['gagal', 'lalai', 'mampu', 'kecolongan', 'luput', 'sulit', 'abai']
+const KATA_ISU_DICEGAH = new Set([
+'kabur', 'pelarian', 'melarikan', 'larikan', 'narkoba', 'narkotika', 'sabu', 'sabusabu',
+'ganja', 'ekstasi', 'pil', 'obat', 'hp', 'handphone', 'ponsel', 'telepon', 'gawai',
+'ilegal', 'pungli', 'pungutan', 'liar', 'suap', 'korupsi', 'gratifikasi', 'kerusuhan',
+'rusuh', 'perkelahian', 'bentrok', 'keributan', 'penyelundupan', 'selundup', 'menyelundupkan',
+'diselundupkan', 'peredaran', 'penyalahgunaan', 'judi', 'perjudian', 'penipuan', 'kekerasan',
+'pemerasan', 'halinar', 'terlarang', 'senjata', 'tajam', 'sajam', 'miras', 'kebakaran',
+'pelanggaran', 'gangguan', 'radikalisme', 'terorisme', 'penyiksaan', 'bullying', 'perundungan',
+'pelecehan', 'kriminal', 'kejahatan', 'online', 'daring', 'jaringan', 'barang', 'bom',
+])
+const JENDELA_PENCEGAHAN = 8
+const PEMBATAL_KEGIATAN = new Set([
+...PEMBATAL_PENCEGAHAN, 'dibubarkan', 'bubar', 'lolos', 'bobol', 'jebol', 'kebobolan', 'kecolongan',
+])
+const PEMUTUS_PENCEGAHAN = new Set([
+'terjadi', 'pecah', 'dibubarkan', 'berujung', 'namun', 'tetapi', 'tapi', 'justru',
+'malah', 'ternyata', 'sementara', 'meski', 'walau', 'kecolongan',
+])
+export function samarkanPencegahan(teks) {
+return teks.split(' . ').map((potong) => {
+const kata = potong.split(' ')
+const sisa = []
+for (let i = 0; i < kata.length; i += 1) {
+const k = kata[i]
+const dua = i + 1 < kata.length ? `${k} ${kata[i + 1]}` : ''
+const adaFrasa = FRASA_PENCEGAHAN.includes(dua)
+const adaRapat = PENANDA_RAPAT.includes(k) && KATA_ISU_DICEGAH.has(kata[i + 1] ?? '')
+const adaKata = PENANDA_PENCEGAHAN.includes(k) || adaRapat
+if (!adaFrasa && !adaKata) continue
+const sebelum = kata.slice(Math.max(0, i - 3), i)
+const sesudah = kata.slice(i + 1, i + 3)
+if ([...sebelum, ...sesudah].some((x) => PEMBATAL_PENCEGAHAN.includes(x))) continue
+const mulai = i + (adaFrasa ? 2 : 1)
+let akhir = Math.min(kata.length, mulai + JENDELA_PENCEGAHAN)
+for (let j = mulai; j < akhir; j += 1) {
+if (PEMUTUS_PENCEGAHAN.has(kata[j])) break
+if (KATA_ISU_DICEGAH.has(kata[j])) {
+sisa.push(j)
+akhir = Math.min(kata.length, Math.max(akhir, j + 4))
+}
+}
+}
+for (const j of sisa) kata[j] = 'isudicegah'
+return kata.join(' ')
+}).join(' . ')
+}
 const AMBANG_SKOR = 3.0
 const AMBANG_HUMAS = 2.0
 const PANJANG_MINIMUM = 8
@@ -291,6 +352,27 @@ if (urgensi === 'Sedang' || sentimen === 'Negatif') return 'Sedang'
 return 'Rendah'
 }
 export function klasifikasikan(berita = {}) {
+const penuh = klasifikasikanTeks(berita)
+if (penuh.sentimen !== 'Negatif' || !berita.ringkasan && !berita.caption_manual && !berita.raw_analysis) return penuh
+const judulNormal = samarkanPencegahan(samarkanFrasa(normalkan(berita.judul || '')))
+if (!judulNormal) return penuh
+const konteksJudul = siapkanKonteks(judulNormal)
+if (yangMuncul(konteksJudul, PENANDA_NEGATIF).length) return penuh
+const hanyaJudul = klasifikasikanTeks({ ...berita, ringkasan: '', caption_manual: '', raw_analysis: '' })
+if (hanyaJudul.kategori_kode !== '8' || hanyaJudul.sentimen !== 'Positif') return penuh
+const bagian = [berita.judul, berita.ringkasan, berita.caption_manual || berita.raw_analysis]
+.map((t) => normalkan(t || '')).filter(Boolean)
+const konteksPenuh = siapkanKonteks(samarkanPencegahan(samarkanFrasa(bagian.join(' . '))))
+if (adaTemuan(konteksPenuh)) return penuh
+return {
+...hanyaJudul,
+ai_confidence: Math.min(hanyaJudul.ai_confidence ?? 0.6, 0.7),
+alasan: `${hanyaJudul.alasan} Ringkasan menyebut ${penuh.subkategori || 'isu lain'} sebagai latar, `
++ 'tetapi judulnya kegiatan positif tanpa penanda negatif, sehingga judul yang menentukan.',
+pesaing: [{ kode: penuh.subkategori_kode, nama: penuh.subkategori, skor: penuh.skor_tertinggi }, ...(hanyaJudul.pesaing || [])].slice(0, 3),
+}
+}
+function klasifikasikanTeks(berita = {}) {
 const judul = bersihkanTeks(berita.judul)
 const ringkasan = bersihkanTeks(berita.ringkasan)
 const tambahan = bersihkanTeks(berita.caption_manual || berita.raw_analysis)
@@ -298,7 +380,7 @@ const bagian = [judul, judul, ringkasan, tambahan]
 .filter(Boolean)
 .map((t) => normalkan(t))
 .filter(Boolean)
-const teksNormal = samarkanFrasa(bagian.join(' . '))
+const teksNormal = samarkanPencegahan(samarkanFrasa(bagian.join(' . ')))
 if (!teksNormal || teksNormal.length < PANJANG_MINIMUM) {
 return hasilKosong('Teks terlalu pendek untuk dinilai')
 }
@@ -327,7 +409,11 @@ peringkat = [hoaks, ...peringkat.filter((p) => p !== hoaks)]
 if (peringkat[0] && peringkat[0].sub.sifat !== 'positif') {
 const kegiatan = kegiatanTerawal(konteks)
 const letakKejadian = letakPeristiwa(konteks, peringkat[0].sub)
-if (kegiatan.letak < letakKejadian) {
+const sekitar = Number.isFinite(kegiatan.letak)
+? konteks.token.slice(Math.max(0, kegiatan.letak - 3), kegiatan.letak + 4)
+: []
+const kegiatanGagal = sekitar.some((t) => PEMBATAL_KEGIATAN.has(t))
+if (kegiatan.letak < letakKejadian && !kegiatanGagal) {
 let positif = peringkat.find((p) => p.sub.kategoriKode === '8')
 if (!positif) {
 const kode = subkategoriKegiatan(kegiatan.frasa)

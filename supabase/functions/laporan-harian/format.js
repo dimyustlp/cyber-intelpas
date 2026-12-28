@@ -137,6 +137,7 @@ return {
 'Terverifikasi': 'positif',
 'Tidak Valid': 'rendah',
 'Diarsipkan': 'rendah',
+'Arsip Telaah': 'rendah',
 }[status] || 'rendah'
 }
 export function rentangMinggu(acuan = new Date()) {

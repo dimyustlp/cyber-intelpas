@@ -196,6 +196,9 @@ export function nadaStatus(status) {
     'Terverifikasi': 'positif',
     'Tidak Valid': 'rendah',
     'Diarsipkan': 'rendah',
+    // Keluar dari antrean telaah karena lama dan berurgensi rendah; tetap
+    // dihitung di statistik (lihat migrasi 20261228020000).
+    'Arsip Telaah': 'rendah',
   }[status] || 'rendah'
 }
 

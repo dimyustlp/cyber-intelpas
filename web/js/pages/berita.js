@@ -137,7 +137,7 @@ export function halamanBerita({ keadaan, isi }) {
         ${pilihan({ nama: 'sentimen', nilai: saring.sentimen, label: 'Saring sentimen',
           opsi: ['Semua sentimen', 'Negatif', 'Campuran', 'Netral', 'Positif'] })}
         ${pilihan({ nama: 'status', nilai: saring.status, label: 'Saring status telaah',
-          opsi: ['Semua status', 'Belum Ditelaah', 'Perlu Koreksi', 'Terverifikasi', 'Tidak Valid', 'Diarsipkan'] })}
+          opsi: ['Semua status', 'Belum Ditelaah', 'Perlu Koreksi', 'Terverifikasi', 'Tidak Valid', 'Diarsipkan', 'Arsip Telaah'] })}
         ${pilihan({ nama: 'periode', nilai: saring.periode, label: 'Saring periode masuk',
           opsi: Object.keys(PERIODE) })}
         ${pilihan({ nama: 'lingkup', nilai: saring.lingkup, label: 'Saring lingkup baris',

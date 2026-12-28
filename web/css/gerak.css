@@ -65,9 +65,14 @@
      mata jauh sebelum ia terlihat mahal. */
   --ambien-a: #1D4E8F;
   --ambien-b: #A9791C;
-  --ambien-kuat: 0.14;
-  --ambien-kisi: rgba(15, 44, 85, 0.07);
-  --ambien-butir: 0.03;
+  --ambien-c: #1F8A8A;
+  --ambien-kuat: 0.24;
+  --ambien-kisi: rgba(15, 44, 85, 0.085);
+  --ambien-butir: 0.035;
+  /* Lapisan tambahan 28 Desember 2026: garis kontur peta dan langit atas. */
+  --ambien-kontur: rgba(15, 44, 85, 0.10);
+  --ambien-langit: linear-gradient(180deg, rgba(15, 44, 85, 0.10) 0%, rgba(29, 78, 143, 0.04) 26%, transparent 55%);
+  --ambien-radar: rgba(29, 78, 143, 0.10);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -77,6 +82,10 @@
     --ambien-kuat: 0.30;
     --ambien-kisi: rgba(150, 185, 235, 0.085);
     --ambien-butir: 0.045;
+    --ambien-c: #2AA3A3;
+    --ambien-kontur: rgba(150, 185, 235, 0.10);
+    --ambien-langit: linear-gradient(180deg, rgba(46, 107, 196, 0.16) 0%, rgba(46, 107, 196, 0.05) 28%, transparent 58%);
+    --ambien-radar: rgba(150, 185, 235, 0.12);
   }
 }
 :root[data-tema="gelap"] {
@@ -85,6 +94,10 @@
   --ambien-kuat: 0.30;
   --ambien-kisi: rgba(150, 185, 235, 0.085);
   --ambien-butir: 0.045;
+  --ambien-c: #2AA3A3;
+  --ambien-kontur: rgba(150, 185, 235, 0.10);
+  --ambien-langit: linear-gradient(180deg, rgba(46, 107, 196, 0.16) 0%, rgba(46, 107, 196, 0.05) 28%, transparent 58%);
+  --ambien-radar: rgba(150, 185, 235, 0.12);
 }
 
 /* ----------------------------------------------------------------- 2. Ambien */
@@ -231,6 +244,76 @@
   75%  { transform: translate3d(-3%, -1%, 0); }
   87%  { transform: translate3d(1%, 4%, 0); }
   100% { transform: translate3d(0, 0, 0); }
+}
+
+/*
+   Lapisan tambahan (28 Desember 2026) — permintaan pemilik sistem: latar
+   jangan polos. Tiga lapis, semuanya tanpa JavaScript dan tanpa berkas gambar:
+
+   - Langit: gradien navy tipis di sepertiga atas layar, memberi kedalaman
+     di belakang bilah atas.
+   - Kontur: garis kontur ala peta topografi, bahasa yang sama dengan Peta
+     Sebaran. Bertopeng radial supaya hanya terasa di tengah-kanan layar,
+     jauh dari tabel yang dibaca rapat.
+   - Radar: cincin konsentris samar di sudut kanan atas, berputar pelan
+     sekali — penanda bahwa ini ruang pemantauan.
+   Ketiganya berhenti bergerak pada prefers-reduced-motion (lihat bagian 9).
+*/
+.ambien-langit {
+  position: absolute;
+  inset: 0;
+  background: var(--ambien-langit);
+}
+
+.ambien-noda-3 {
+  --noda: var(--ambien-c);
+  top: 28vh;
+  right: -24vmax;
+  width: 54vmax;
+  height: 54vmax;
+  opacity: calc(var(--ambien-kuat) * 0.55);
+  animation: ambien-hanyut-3 132s var(--k-tegas) infinite alternate;
+}
+@keyframes ambien-hanyut-3 {
+  from { transform: translate3d(0, 0, 0) scale(0.95); }
+  to   { transform: translate3d(-10vmax, 8vmax, 0) scale(1.12); }
+}
+
+.ambien-kontur {
+  position: absolute;
+  inset: -60px;
+  background-color: var(--ambien-kontur);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' viewBox='0 0 520 520' fill='none' stroke='%23000' stroke-width='1.1'%3E%3Cpath d='M-20 80 C 80 40, 160 120, 260 90 S 440 30, 540 70'/%3E%3Cpath d='M-20 120 C 70 90, 170 170, 270 135 S 450 80, 540 115'/%3E%3Cpath d='M-20 165 C 90 140, 180 215, 280 180 S 430 130, 540 160'/%3E%3Cpath d='M-20 250 C 60 220, 140 300, 230 265 S 400 210, 540 245'/%3E%3Cpath d='M-20 295 C 70 270, 150 345, 245 310 S 420 255, 540 290'/%3E%3Cpath d='M-20 385 C 100 350, 200 430, 300 395 S 460 340, 540 380'/%3E%3Cpath d='M-20 430 C 90 400, 210 475, 310 440 S 470 390, 540 425'/%3E%3Cellipse cx='370' cy='215' rx='46' ry='22'/%3E%3Cellipse cx='370' cy='215' rx='24' ry='11'/%3E%3Cellipse cx='120' cy='360' rx='38' ry='18'/%3E%3C/svg%3E"), radial-gradient(ellipse 70% 60% at 68% 42%, #000 20%, transparent 78%);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' viewBox='0 0 520 520' fill='none' stroke='%23000' stroke-width='1.1'%3E%3Cpath d='M-20 80 C 80 40, 160 120, 260 90 S 440 30, 540 70'/%3E%3Cpath d='M-20 120 C 70 90, 170 170, 270 135 S 450 80, 540 115'/%3E%3Cpath d='M-20 165 C 90 140, 180 215, 280 180 S 430 130, 540 160'/%3E%3Cpath d='M-20 250 C 60 220, 140 300, 230 265 S 400 210, 540 245'/%3E%3Cpath d='M-20 295 C 70 270, 150 345, 245 310 S 420 255, 540 290'/%3E%3Cpath d='M-20 385 C 100 350, 200 430, 300 395 S 460 340, 540 380'/%3E%3Cpath d='M-20 430 C 90 400, 210 475, 310 440 S 470 390, 540 425'/%3E%3Cellipse cx='370' cy='215' rx='46' ry='22'/%3E%3Cellipse cx='370' cy='215' rx='24' ry='11'/%3E%3Cellipse cx='120' cy='360' rx='38' ry='18'/%3E%3C/svg%3E"), radial-gradient(ellipse 70% 60% at 68% 42%, #000 20%, transparent 78%);
+  -webkit-mask-size: 520px 520px, 100% 100%;
+  mask-size: 520px 520px, 100% 100%;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  animation: ambien-kontur-geser 160s linear infinite;
+  will-change: transform;
+}
+@keyframes ambien-kontur-geser {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-60px, 30px, 0); }
+}
+
+.ambien-radar {
+  position: absolute;
+  top: -34vmax;
+  right: -30vmax;
+  width: 80vmax;
+  height: 80vmax;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, transparent 0 7.2vmax, var(--ambien-radar) 7.2vmax calc(7.2vmax + 1px)),
+    conic-gradient(from 0deg, transparent 0 300deg, color-mix(in srgb, var(--ambien-radar) 70%, transparent) 345deg, transparent 360deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 30%, transparent 70%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 30%, transparent 70%);
+  animation: ambien-radar-putar 90s linear infinite;
+  will-change: transform;
+}
+@keyframes ambien-radar-putar {
+  to { transform: rotate(360deg); }
 }
 
 /* ------------------------------------------------------------ 3. Layar nyala */
@@ -951,6 +1034,8 @@ table.tabel tbody tr td:first-child::before {
   .ambien-noda,
   .ambien-kisi,
   .ambien-butir,
+  .ambien-kontur,
+  .ambien-radar,
   .nyala-cincin,
   .nyala-busur,
   .nyala-lambang image,

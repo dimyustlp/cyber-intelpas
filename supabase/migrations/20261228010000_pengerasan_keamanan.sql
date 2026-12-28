@@ -1,6 +1,5 @@
 -- =============================================================================
--- STATUS: belum diterapkan. Diblokir saat hendak dijalankan lewat SQL Editor;
--- menunggu persetujuan pemilik sistem.
+-- STATUS: diterapkan 28 Desember 2026 atas persetujuan pemilik sistem.
 -- Pengerasan keamanan menurut Security Advisor Supabase (28 Desember 2026)
 -- =============================================================================
 --

@@ -48,9 +48,7 @@ export const SEBUTAN_POPULER = [
 ['solo', 'Bapas Kelas I Surakarta'],
 ['jakarta utara', 'Bapas Kelas I Jakarta Timur Utara'],
 ['mentok', 'Rutan Kelas IIB Muntok'],
-  // Singkatan yang dipakai media Sulawesi Selatan untuk Kabupaten Sidenreng
-  // Rappang. Tanpanya, "Rutan Sidrap" tidak dikenali sama sekali.
-  ['sidrap', 'Rutan Kelas IIB Sidenreng Rapang'],
+['sidrap', 'Rutan Kelas IIB Sidenreng Rapang'],
 ['pasir pengaraian', 'Lapas Kelas IIB Pasir Pangarayan'],
 ['pasirpengaraian', 'Lapas Kelas IIB Pasir Pangarayan'],
 ['nusakambangan', null],
@@ -293,13 +291,7 @@ continue
 const cocok = tokenYangCocok(w.jendela, entri.token, w.panjangPenanda, w.rapat)
 if (!cocok.length) continue
 if (cocok.every((t) => TOKEN_SUBJENIS.has(t))) continue
-
-      // Kata biasa yang kebetulan nama tempat sebuah unit. "Bakti" muncul pada
-      // "bakti sosial" dan "Hari Bakti", sehingga berita Rutan Sidrap, Lapas
-      // Palangka Raya, dan Imigrasi Banggai ikut tertarik ke Lapas Kota Bakti.
-      // Unit itu hanya dikenali lewat bentuk "Kota Bakti" atau "Kotabakti",
-      // yang ditangani jalur nama-tempat-rapat di atas.
-      if (cocok.every((t) => TOKEN_KATA_BIASA.has(t))) continue
+if (cocok.every((t) => TOKEN_KATA_BIASA.has(t))) continue
 const rasio = cocok.length / entri.token.length
 if (rasio === 1) {
 const jarak = posisiTerawal(w.jendela, entri.token)
@@ -372,8 +364,6 @@ alasan: u.metode === 'nama-lengkap' ? 'Nama unit tersebut utuh setelah penanda j
 }
 }
 const TOKEN_SUBJENIS = new Set(['perempuan', 'narkotika', 'anak', 'terbuka', 'pemuda', 'wanita'])
-
-/** Kata sehari-hari yang tidak boleh menunjuk sebuah unit hanya karena ia nama tempatnya. */
 const TOKEN_KATA_BIASA = new Set(['bakti'])
 function tokenYangCocok(jendela, token, batasAwal = 0, rapatJendela = null) {
 const terpakai = new Array(token.length).fill(false)
@@ -504,4 +494,4 @@ return `Nama unit yang disebut dipakai oleh lebih dari satu UPT. Perlu dipastika
 return `Kandidat terkuat ${juara.entri.nama} baru mencapai ${Math.round(juara.skor * 100)} persen, di bawah ambang penerimaan otomatis.`
 }
 export { NILAI_TAK_TERPETAKAN, belumTerpetakan } from './unit-terpetakan.js'
-export const META_PENCOCOK = { versi: 'kedekatan-v2.2', ambangOtomatis: AMBANG_OTOMATIS, ambangSaran: AMBANG_SARAN }
+export const META_PENCOCOK = { versi: 'kedekatan-v2.3', ambangOtomatis: AMBANG_OTOMATIS, ambangSaran: AMBANG_SARAN }

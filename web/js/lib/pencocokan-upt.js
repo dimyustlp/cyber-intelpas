@@ -1002,4 +1002,4 @@ function susunAlasan(juara, bersaing, otomatis) {
 */
 export { NILAI_TAK_TERPETAKAN, belumTerpetakan } from './unit-terpetakan.js'
 
-export const META_PENCOCOK = { versi: 'kedekatan-v2.2', ambangOtomatis: AMBANG_OTOMATIS, ambangSaran: AMBANG_SARAN }
+export const META_PENCOCOK = { versi: 'kedekatan-v2.3', ambangOtomatis: AMBANG_OTOMATIS, ambangSaran: AMBANG_SARAN }

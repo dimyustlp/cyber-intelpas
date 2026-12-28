@@ -47,6 +47,10 @@ export const SEBUTAN_POPULER = [
 ['jogja', 'Bapas Kelas I Yogyakarta'],
 ['solo', 'Bapas Kelas I Surakarta'],
 ['jakarta utara', 'Bapas Kelas I Jakarta Timur Utara'],
+['mentok', 'Rutan Kelas IIB Muntok'],
+['sidrap', 'Rutan Kelas IIB Sidenreng Rapang'],
+['pasir pengaraian', 'Lapas Kelas IIB Pasir Pangarayan'],
+['pasirpengaraian', 'Lapas Kelas IIB Pasir Pangarayan'],
 ['nusakambangan', null],
 ['pekanbaru', null],
 ]
@@ -190,8 +194,15 @@ target.sebutan.push(normalkanUpt(alias))
 sebutanTerpasang += 1
 }
 entri.sort((a, b) => b.kunci.length - a.kunci.length)
+const ARAH = new Set(['utara', 'selatan', 'barat', 'timur', 'tengah', 'pusat', 'baru'])
+const tokenTempat = new Set()
+for (const e of entri) {
+for (const t of e.token) if (!ARAH.has(t)) tokenTempat.add(t)
+for (const s of e.sebutan) for (const t of s.split(' ')) if (!ARAH.has(t)) tokenTempat.add(t)
+}
 return {
 entri,
+tokenTempat,
 jumlah: entri.length,
 jumlahMasukan: daftarUpt.length,
 tidakTerindeks: daftarUpt.length - entri.length,
@@ -208,7 +219,7 @@ if (n.startsWith('lpka') || n.includes('pembinaan khusus anak')) return 'LPKA'
 if (n.startsWith('bapas') || n.includes('balai pemasyarakatan')) return 'Bapas'
 return 'Lapas'
 }
-export function ambilJendela(teksNormal) {
+export function ambilJendela(teksNormal, tempatDikenal = null) {
 const hasil = []
 const terpakai = new Map()
 for (const [penanda, jenis] of PENANDA_JENIS) {
@@ -224,7 +235,15 @@ if (/[a-z0-9]/.test(sebelum)) continue
 if (rentang.some(([a, b]) => posisi >= a && posisi < b)) continue
 rentang.push([posisi, posisi + penanda.length])
 const dekat = teksNormal.slice(posisi + penanda.length, posisi + penanda.length + JENDELA_LEMBAGA)
-if (PENANDA_BUKAN_PAS.some((l) => cocokKata(dekat, l))) continue
+const lembagaLain = PENANDA_BUKAN_PAS
+.map((l) => posisiKata(dekat, l))
+.filter((p) => p >= 0)
+if (lembagaLain.length) {
+const awalLembaga = Math.min(...lembagaLain)
+const tempatDulu = tempatDikenal
+&& dekat.slice(0, awalLembaga).split(' ').some((k) => k.length > 2 && tempatDikenal.has(k))
+if (!tempatDulu) continue
+}
 const jendela = teksNormal.slice(posisi, posisi + penanda.length + JENDELA)
 hasil.push({
 jenis,
@@ -241,7 +260,7 @@ export function cocokkanUpt(teks, indeks, opsi = {}) {
 const maksSaran = opsi.maksSaran ?? 5
 const teksNormal = normalkanUpt(teks)
 if (!teksNormal) return kosong('Teks kosong')
-const jendela = ambilJendela(teksNormal)
+const jendela = ambilJendela(teksNormal, indeks.tokenTempat)
 if (!jendela.length) {
 return kosong('Tidak ada penyebutan Lapas, Rutan, LPKA, atau Bapas dalam teks')
 }
@@ -272,13 +291,7 @@ continue
 const cocok = tokenYangCocok(w.jendela, entri.token, w.panjangPenanda, w.rapat)
 if (!cocok.length) continue
 if (cocok.every((t) => TOKEN_SUBJENIS.has(t))) continue
-
-      // Kata biasa yang kebetulan nama tempat sebuah unit. "Bakti" muncul pada
-      // "bakti sosial" dan "Hari Bakti", sehingga berita Rutan Sidrap, Lapas
-      // Palangka Raya, dan Imigrasi Banggai ikut tertarik ke Lapas Kota Bakti.
-      // Unit itu hanya dikenali lewat bentuk "Kota Bakti" atau "Kotabakti",
-      // yang ditangani jalur nama-tempat-rapat di atas.
-      if (cocok.every((t) => TOKEN_KATA_BIASA.has(t))) continue
+if (cocok.every((t) => TOKEN_KATA_BIASA.has(t))) continue
 const rasio = cocok.length / entri.token.length
 if (rasio === 1) {
 const jarak = posisiTerawal(w.jendela, entri.token)
@@ -351,8 +364,6 @@ alasan: u.metode === 'nama-lengkap' ? 'Nama unit tersebut utuh setelah penanda j
 }
 }
 const TOKEN_SUBJENIS = new Set(['perempuan', 'narkotika', 'anak', 'terbuka', 'pemuda', 'wanita'])
-
-/** Kata sehari-hari yang tidak boleh menunjuk sebuah unit hanya karena ia nama tempatnya. */
 const TOKEN_KATA_BIASA = new Set(['bakti'])
 function tokenYangCocok(jendela, token, batasAwal = 0, rapatJendela = null) {
 const terpakai = new Array(token.length).fill(false)
@@ -483,4 +494,4 @@ return `Nama unit yang disebut dipakai oleh lebih dari satu UPT. Perlu dipastika
 return `Kandidat terkuat ${juara.entri.nama} baru mencapai ${Math.round(juara.skor * 100)} persen, di bawah ambang penerimaan otomatis.`
 }
 export { NILAI_TAK_TERPETAKAN, belumTerpetakan } from './unit-terpetakan.js'
-export const META_PENCOCOK = { versi: 'kedekatan-v2.2', ambangOtomatis: AMBANG_OTOMATIS, ambangSaran: AMBANG_SARAN }
+export const META_PENCOCOK = { versi: 'kedekatan-v2.3', ambangOtomatis: AMBANG_OTOMATIS, ambangSaran: AMBANG_SARAN }

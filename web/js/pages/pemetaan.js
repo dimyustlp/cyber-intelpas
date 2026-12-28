@@ -48,6 +48,34 @@ const BERITA_DEMO_TANPA_UPT = [
   { id: 'demo-p3', judul: 'Kunjungan Kerja Kepala Kanwil ke Rutan Medan', ringkasan: 'Kepala Kanwil meninjau kesiapan pengamanan menjelang HUT RI.', media: 'Waspada Online', created_at: new Date().toISOString(), status_verifikasi: 'Belum Ditelaah', kategori: 'Narasi Positif dan Kehumasan' },
 ]
 
+/**
+ * Berita tanpa unit, langsung dari basis data.
+ *
+ * Dulu halaman ini membaca 500 berita terbaru lalu menyaring yang belum
+ * terpetakan di peramban, sehingga yang sampai ke antrean hanya puluhan dan
+ * berita sepekan lalu tidak pernah terlihat. Sekarang saringannya di peladen:
+ * 60 hari terakhir, dalam lingkup, sampai 3.000 baris.
+ */
+async function ambilTanpaUnit() {
+  const sejak = new Date(Date.now() - 60 * 864e5).toISOString()
+  const hasil = []
+  for (let dari = 0; dari < 3000; dari += 1000) {
+    const potong = await ambil('berita', {
+      select: 'id,judul,ringkasan,raw_analysis,caption_manual,media,nama_upt,kategori,status_verifikasi,created_at',
+      deleted_at: 'is.null',
+      kategori: 'neq.Di Luar Lingkup',
+      or: '(nama_upt.is.null,nama_upt.eq.Belum Teridentifikasi,nama_upt.eq.Tidak Diketahui,nama_upt.eq.)',
+      created_at: `gte.${sejak}`,
+      order: 'created_at.desc',
+      limit: 1000,
+      offset: dari,
+    })
+    hasil.push(...(potong || []))
+    if (!potong || potong.length < 1000) break
+  }
+  return hasil
+}
+
 function gambarUlang() {
   document.dispatchEvent(new CustomEvent('gambar-ulang'))
 }
@@ -97,6 +125,28 @@ function panelKandidat(hasil) {
     </button>`).join('')}</div>`
 }
 
+/**
+ * Ringkasan di puncak halaman: berapa yang menunggu, dan berapa yang sudah
+ * dikenali mesin dengan yakin sehingga bisa diterapkan sekaligus.
+ */
+function kartuOtomatis(menunggu, otomatis) {
+  return kartu({
+    judul: 'Identifikasi unit otomatis',
+    ket: 'Mesin pencocok membaca judul dan ringkasan, mencari sebutan Lapas, Rutan, LPKA, atau Bapas beserta nama tempatnya.',
+    isi: `
+      <div class="kisi kisi-4" style="margin-bottom:12px">
+        <div><span class="label-mono">Belum ada unit</span><div style="font-size:24px;font-weight:700">${angka(menunggu)}</div></div>
+        <div><span class="label-mono">Dikenali mesin (≥72%)</span><div style="font-size:24px;font-weight:700">${angka(otomatis)}</div></div>
+        <div><span class="label-mono">Perlu diputuskan</span><div style="font-size:24px;font-weight:700">${angka(menunggu - otomatis)}</div></div>
+        <div><span class="label-mono">Dipetakan sesi ini</span><div style="font-size:24px;font-weight:700">${angka(keadaanPemetaan.dipetakan)}</div></div>
+      </div>
+      ${otomatis
+        ? tombol({ label: `Terapkan ${angka(otomatis)} hasil otomatis`, ikon: 'centang', gaya: 'utama', aksi: 'terapkan-otomatis', nonaktif: keadaanPemetaan.sibuk })
+        : '<p class="ket">Tidak ada kecocokan otomatis yang menunggu. Sisanya diputuskan satu per satu di bawah.</p>'}
+      <p class="ket" style="margin-top:8px">Berita baru dicocokkan otomatis oleh peladen setiap 15 menit. Halaman ini untuk sisa yang belum dikenali.</p>`,
+  })
+}
+
 export function halamanPemetaan({ keadaan, isi }) {
   const demo = keadaan.demo
 
@@ -134,8 +184,10 @@ export function halamanPemetaan({ keadaan, isi }) {
         .slice(0, 8)
       : []
 
+    const otomatis = antrean.filter((a) => a.hasil.otomatis)
     isi.innerHTML = `
       <div class="tumpuk">
+        ${kartuOtomatis(antrean.length, otomatis.length)}
         ${kemajuan(antrean.length, Math.max(awal, 1))}
 
         ${kartu({
@@ -214,6 +266,59 @@ export function halamanPemetaan({ keadaan, isi }) {
     }
   }
 
+  /**
+   * Menerapkan seluruh kecocokan otomatis sekaligus. Dikirim per unit — satu
+   * PATCH untuk semua berita yang menunjuk unit yang sama — supaya ratusan
+   * berita selesai dalam puluhan panggilan, bukan ratusan.
+   */
+  async function terapkanOtomatis() {
+    if (keadaanPemetaan.sibuk) return
+    const otomatis = keadaanPemetaan.antrean.filter((a) => a.hasil.otomatis)
+    if (!otomatis.length) return
+    keadaanPemetaan.sibuk = true
+    gambar()
+
+    const perUnit = new Map()
+    for (const a of otomatis) {
+      if (!perUnit.has(a.hasil.nama)) perUnit.set(a.hasil.nama, [])
+      perUnit.get(a.hasil.nama).push(a.berita)
+    }
+
+    let berhasil = 0
+    let gagal = 0
+    for (const [nama, daftar] of perUnit) {
+      for (let i = 0; i < daftar.length; i += 50) {
+        const potong = daftar.slice(i, i + 50)
+        try {
+          if (!demo) {
+            await perbarui('berita', { id: `in.(${potong.map((b) => b.id).join(',')})` }, { nama_upt: nama }, { pilih: 'id' })
+          }
+          for (const b of potong) {
+            b.nama_upt = nama
+            keadaanPemetaan.selesai.add(b.id)
+          }
+          berhasil += potong.length
+        } catch {
+          gagal += potong.length
+        }
+      }
+    }
+
+    keadaanPemetaan.dipetakan += berhasil
+    keadaanPemetaan.antrean = susunAntrean(keadaanPemetaan.sumber, keadaanPemetaan.indeks)
+    keadaanPemetaan.nomor = 0
+    keadaanPemetaan.sibuk = false
+    gambar()
+    gambarUlang()
+    roti(
+      gagal
+        ? `${angka(berhasil)} berita ditautkan, ${angka(gagal)} gagal disimpan. Coba lagi untuk sisanya.`
+        : `${angka(berhasil)} berita ditautkan ke unitnya${demo ? ' (mode peragaan, tidak disimpan)' : ''}.`,
+      gagal ? 'kritis' : 'positif',
+      6000,
+    )
+  }
+
   function lewati() {
     const antrean = keadaanPemetaan.antrean
     if (!antrean.length) return
@@ -227,6 +332,7 @@ export function halamanPemetaan({ keadaan, isi }) {
     const aksi = ev.target.closest('[data-aksi]')?.dataset.aksi
     if (!aksi) return
     if (aksi === 'lewati') { lewati(); return }
+    if (aksi === 'terapkan-otomatis') { terapkanOtomatis(); return }
 
     const baris = ev.target.closest('.kandidat-baris')
     const index = Number(baris?.dataset.index ?? -1)
@@ -260,13 +366,7 @@ export function halamanPemetaan({ keadaan, isi }) {
           aktif: 'eq.true',
           limit: 1000,
         }),
-        ambil('berita', {
-          select: 'id,judul,ringkasan,raw_analysis,caption_manual,media,nama_upt,kategori,status_verifikasi,created_at',
-          deleted_at: 'is.null',
-          kategori: 'neq.Di Luar Lingkup',
-          order: 'created_at.desc',
-          limit: 500,
-        }),
+        ambilTanpaUnit(),
       ])
       keadaanPemetaan.indeks = bangunIndeks(daftarUpt || [])
       keadaanPemetaan.sumber = berita || []
@@ -285,7 +385,7 @@ export function halamanPemetaan({ keadaan, isi }) {
   muat()
 
   return {
-    judul: 'Pemetaan UPT',
-    sub: 'Menautkan berita ke unit pelaksana teknis yang dimaksud',
+    judul: 'Identifikasi Unit',
+    sub: 'Menautkan berita yang belum punya unit ke UPT yang dimaksud',
   }
 }

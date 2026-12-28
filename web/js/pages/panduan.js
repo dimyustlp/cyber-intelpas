@@ -233,7 +233,7 @@ const LABEL_TANPA_MENU = {
   koordinat: 'Pengguna & Data Induk · Koordinat UPT',
   integrasi: 'Pengguna & Data Induk · Integrasi dan Kunci',
   audit: 'Pengguna & Data Induk · Jejak Audit',
-  pemetaan: 'Pemetaan UPT',
+  pemetaan: 'Identifikasi Unit',
   sinkronisasi: 'Sinkronisasi Sumber',
   'berita-detail': 'Detail Berita',
   profil: 'Profil Saya',

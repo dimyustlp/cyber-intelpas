@@ -397,6 +397,11 @@ export const MENU = [
       // Ditambahkan 18 November 2026. Izinnya dipegang semua peran; di menu
       // pusat butirnya ikut di grup Pengelolaan Berita bersama Pusat Data.
       { id: 'lapor-langsung', label: 'Input Lapor Langsung', ikon: 'kirim', izin: 'lapor_langsung' },
+      // Identifikasi Unit (halaman 'pemetaan') kembali ke menu 28 Desember 2026
+      // atas permintaan user: seperempat berita masuk tanpa unit, dan halaman
+      // ini satu-satunya tempat menautkannya — massal untuk yang dikenali mesin,
+      // satu per satu untuk yang perlu diputuskan analis.
+      { id: 'pemetaan', label: 'Identifikasi Unit', ikon: 'peta', izin: 'petakan_upt', lencana: 'pemetaan' },
       /* Antrean Telaah pindah ke Kasus Intelijen; Pemetaan UPT dan
          Sinkronisasi Sumber tidak lagi punya butir menu (23 September 2026).
          Keduanya tetap bisa dibuka dari tombol di halaman lain — lihat

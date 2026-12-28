@@ -24,7 +24,7 @@
 import { kartu, tombol, keping, kosong, pesanSistem, roti, konfirmasi } from '../ui/komponen.js'
 import { amankan, tanggalJam, jarakWaktu } from '../lib/format.js'
 import { ikon } from '../lib/ikon.js'
-import { panggilEdge, ambil, pesanRamah } from '../lib/api.js'
+import { panggilEdge, ambil, perbarui, pesanRamah } from '../lib/api.js'
 
 /* ------------------------------------------------------------------ contoh */
 
@@ -409,16 +409,41 @@ export function halamanIntegrasi({ keadaan, isi }) {
             <span>${amankan(g.nama)} <span class="mono samar-teks">${amankan(g.chat_id)}</span></span>
             ${tombol({ label: 'Daftarkan untuk kanwil ini', ikon: 'tambah', kecil: true, aksi: `kanwil-daftar:${g.chat_id}` })}
           </div>`).join('')}</div>` : ''}
+      <div style="margin-top:12px">${pesanSistem(
+        '<b>Pendaftaran mandiri.</b> Admin kanwil cukup memasukkan bot Trans-Siber PAS ke grup Telegram-nya, '
+        + 'lalu mengetik <code>/daftar Jawa Timur</code> (nama wilayahnya; singkatan seperti Jatim atau Sulsel juga dikenali). '
+        + 'Permintaannya muncul di tabel ini sebagai "Menunggu persetujuan" dan di Telegram pribadi pemilik sistem. '
+        + 'Setelah disetujui, grup menerima laporan harian wilayah (PDF) setiap pagi 05.30 WIB.',
+        'netral', 'info')}</div>
       <table class="tabel" style="margin-top:12px">
         <thead><tr><th>Kanwil</th><th>Grup (chat_id)</th><th>Bot</th><th>Status</th><th></th></tr></thead>
         <tbody>${perKanwil.rute.length ? perKanwil.rute.map((r) => `<tr>
           <td>${amankan(pendek(r.kanwil))}</td>
           <td class="mono">${amankan(r.chat_id)}</td>
           <td class="mono">${amankan(r.bot_secret || 'TELEGRAM_BOT_TOKEN')}</td>
-          <td>${r.aktif ? keping('Aktif', 'positif') : keping('Nonaktif', 'netral')}</td>
-          <td>${tombol({ label: 'Uji', ikon: 'kirim', kecil: true, aksi: `uji:${r.chat_id}` })}</td></tr>`).join('')
+          <td>${r.aktif ? keping('Aktif', 'positif') : keping(/menunggu/i.test(r.keterangan || '') ? 'Menunggu persetujuan' : 'Nonaktif', /menunggu/i.test(r.keterangan || '') ? 'sedang' : 'netral')}</td>
+          <td class="baris gap-6">${r.aktif
+            ? tombol({ label: 'Uji', ikon: 'kirim', kecil: true, aksi: `uji:${r.chat_id}` })
+            : tombol({ label: 'Setujui', ikon: 'centang', gaya: 'utama', kecil: true, aksi: `rute-aktif:${r.id}` })}</td></tr>`).join('')
           : '<tr><td colspan="5" class="samar-teks">Belum ada grup kanwil terdaftar.</td></tr>'}</tbody>
       </table>`
+  }
+
+  /** Menyetujui grup kanwil yang mendaftar sendiri lewat /daftar di Telegram. */
+  async function setujuiRute(id) {
+    if (!id) return
+    try {
+      await perbarui('notifikasi_rute', { id: `eq.${id}` }, {
+        aktif: true,
+        keterangan: `Disetujui dari aplikasi ${new Date().toISOString().slice(0, 10)}`,
+        updated_at: new Date().toISOString(),
+      })
+      roti('Grup kanwil disetujui. Laporan harian wilayah dikirim mulai besok pagi 05.30 WIB.', 'positif', 5000)
+      await muatKanwil()
+      gambar()
+    } catch (galat) {
+      roti(pesanRamah(galat), 'kritis', 6000)
+    }
   }
 
   async function muatKanwil() {
@@ -592,6 +617,7 @@ export function halamanIntegrasi({ keadaan, isi }) {
     else if (nama === 'uji') kirimUji(arg)
     else if (nama === 'matikan') matikan(arg)
     else if (nama === 'kanwil-periksa') periksaKanwil()
+    else if (nama === 'rute-aktif') setujuiRute(arg)
     else if (nama === 'kanwil-daftar') daftarKanwil(aksi.slice('kanwil-daftar:'.length))
     else if (nama === 'kanwil-daftar-manual') daftarKanwil(isi.querySelector('[data-kanwil="chat"]')?.value.trim())
   })

@@ -134,7 +134,8 @@ revoke all on function public.kirim_laporan_berkala(text, date, boolean, text) f
 comment on function public.kirim_laporan_berkala(text, date, boolean, text) is
   'Menghimpun bahan laporan harian/mingguan lalu meminta www.trans-siber.id/api/laporan-harian menyusun PDF dan mengirimkannya lewat telegram-kirim. Mengembalikan id permintaan pg_net.';
 
--- Penjadwal: 05.30 WIB = 22.30 UTC. Mingguan setiap Minggu pagi.
+-- Penjadwal: 05.30 WIB = 22.30 UTC. Mingguan setiap Senin 05.30 WIB (Minggu
+-- 22.30 UTC), merangkum Senin sampai Minggu sebelumnya.
 select cron.unschedule(jobname) from cron.job
  where jobname in ('telegram-laporan-harian', 'telegram-laporan-mingguan');
 

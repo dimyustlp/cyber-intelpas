@@ -431,6 +431,196 @@ function bolehAksi(pemanggil: Pemanggil, aksi: string): boolean {
 
 /* ------------------------------------------------------------------ pintu */
 
+/* ------------------------------------------- pendaftaran grup kanwil mandiri */
+/*
+   Ditambahkan 28 Desember 2026. Grup kanwil tidak perlu lagi didaftarkan
+   satu per satu dari halaman Integrasi:
+
+   1. Admin kanwil memasukkan bot ke grupnya. Bot menyapa dan, bila nama grup
+      menyebut wilayahnya, langsung mencatat grup itu.
+   2. Bila tidak, admin mengetik "/daftar Jawa Timur" (boleh singkatan seperti
+      Jatim, Sulsel, NTT) di grup.
+   3. Grup yang tercatat menunggu persetujuan pemilik sistem. Pemilik menerima
+      pesan pribadi berisi perintah "/setujui <chat_id>"; membalas perintah
+      itu ke bot mengaktifkan grupnya. Persetujuan juga bisa dari aplikasi.
+      Tanpa langkah ini, siapa pun yang memasukkan bot ke grup mana pun bisa
+      ikut menerima laporan intelijen wilayah.
+   4. Grup yang naik menjadi supergrup (chat_id berganti) diikuti otomatis;
+      bot yang dikeluarkan dari grup menonaktifkan rutenya.
+
+   Dijalankan penjadwal setiap 5 menit lewat aksi 'daftar_otomatis'.
+*/
+
+const ALIAS_WILAYAH: Record<string, string> = {
+  jatim: 'jawa timur', jateng: 'jawa tengah', jabar: 'jawa barat',
+  dki: 'dki jakarta', jakarta: 'dki jakarta',
+  diy: 'd i yogyakarta', jogja: 'd i yogyakarta', yogya: 'd i yogyakarta', yogyakarta: 'd i yogyakarta',
+  sumut: 'sumatera utara', sumbar: 'sumatera barat', sumsel: 'sumatera selatan',
+  sulsel: 'sulawesi selatan', sulut: 'sulawesi utara', sulteng: 'sulawesi tengah',
+  sultra: 'sulawesi tenggara', sulbar: 'sulawesi barat',
+  kalbar: 'kalimantan barat', kalteng: 'kalimantan tengah', kalsel: 'kalimantan selatan',
+  kaltim: 'kalimantan timur', kaltara: 'kalimantan timur',
+  ntt: 'nusa tenggara timur', ntb: 'nusa tenggara barat',
+  babel: 'kepulauan bangka belitung', bangka: 'kepulauan bangka belitung',
+  kepri: 'kepulauan riau', malut: 'maluku utara', pabar: 'papua barat', nad: 'aceh',
+}
+
+function polos(teks: string): string {
+  return ` ${String(teks ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `
+}
+
+/** Teks bebas (nama grup, argumen /daftar) dengan singkatan diganti nama wilayah. */
+function normalWilayah(teks: string): string {
+  return polos(teks).replace(/ ([a-z]+)(?= )/g, (_, kata: string) => ` ${ALIAS_WILAYAH[kata] ?? kata}`)
+}
+
+/** Kanwil yang disebut sebuah teks. Yang terpanjang menang: "Papua Barat" atas "Papua". */
+function kenaliKanwil(teks: string, daftar: Array<{ nama: string, wilayah: string }>) {
+  const t = normalWilayah(teks)
+  let juara: { nama: string, wilayah: string } | null = null
+  let panjang = 0
+  for (const k of daftar) {
+    const w = polos(k.wilayah).trim()
+    if (!w || !t.includes(` ${w} `)) continue
+    if (w.length > panjang) { juara = k; panjang = w.length }
+  }
+  return juara
+}
+
+async function prosesPendaftaran(kunciBot: string, namaBot: string) {
+  const kursorBaris = await keDb(`telegram_kursor?nama=eq.${encodeURIComponent(namaBot)}&select=nilai`).catch(() => null)
+  const sejak = Number(kursorBaris?.[0]?.nilai ?? 0)
+  const kabar = await telegram(
+    kunciBot,
+    `getUpdates?offset=${sejak + 1}&limit=100&allowed_updates=${encodeURIComponent('["message","my_chat_member"]')}`,
+  ) as Array<Record<string, any>>
+  if (!kabar?.length) return { dibaca: 0 }
+
+  const kanwil = await keDb('kanwil?select=nama,wilayah') as Array<{ nama: string, wilayah: string }>
+  const pemilik = await keDb('app_users?select=telegram_chat_pribadi&pemilik_sistem=is.true&aktif=is.true&telegram_chat_pribadi=not.is.null')
+    .catch(() => []) as Array<{ telegram_chat_pribadi: string }>
+  const chatPemilik = new Set((pemilik ?? []).map((p) => String(p.telegram_chat_pribadi)))
+  const saya = await telegram(kunciBot, 'getMe') as Record<string, any>
+
+  const kirimTeks = (chatId: string, teks: string) =>
+    telegram(kunciBot, 'sendMessage', { chat_id: chatId, text: teks, parse_mode: 'HTML', disable_web_page_preview: true })
+      .catch((g) => console.error('Balasan gagal:', String(g)))
+  const kabariPemilik = async (teks: string) => { for (const c of chatPemilik) await kirimTeks(c, teks) }
+  const aman = (s: string) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+  const catatGrup = async (chatId: string, judul: string, k: { nama: string }) => {
+    const sudah = await keDb(`notifikasi_rute?chat_id=eq.${encodeURIComponent(chatId)}&tingkat=eq.kanwil&select=id,aktif,kanwil`)
+    const aktifLama = Boolean(sudah?.[0]?.aktif) && sudah?.[0]?.kanwil === k.nama
+    const isi = {
+      tingkat: 'kanwil', kanwil: k.nama, chat_id: chatId, aktif: aktifLama,
+      bot_secret: namaBot === 'TELEGRAM_BOT_TOKEN' ? null : namaBot,
+      keterangan: `Grup "${judul}" — ${aktifLama ? 'aktif' : 'menunggu persetujuan'} (pendaftaran mandiri ${new Date().toISOString().slice(0, 10)})`,
+      updated_at: new Date().toISOString(),
+    }
+    if (sudah?.length) await keDb(`notifikasi_rute?id=eq.${sudah[0].id}`, { method: 'PATCH', body: JSON.stringify(isi) })
+    else await keDb('notifikasi_rute', { method: 'POST', body: JSON.stringify(isi) })
+    if (aktifLama) {
+      await kirimTeks(chatId, `Grup ini sudah aktif sebagai grup <b>${aman(k.nama)}</b>.`)
+      return
+    }
+    await kirimTeks(chatId,
+      `Grup ini tercatat sebagai grup <b>${aman(k.nama)}</b> dan menunggu persetujuan admin pusat Trans-Siber PAS. `
+      + 'Setelah disetujui, laporan harian berita wilayah (PDF) dikirim ke sini setiap pagi pukul 05.30 WIB.')
+    await kabariPemilik(
+      `<b>Permintaan grup kanwil baru</b>\nGrup: ${aman(judul)}\nWilayah: ${aman(k.nama)}\nchat_id: <code>${aman(chatId)}</code>\n\n`
+      + `Setujui dengan membalas:\n<code>/setujui ${aman(chatId)}</code>\nTolak:\n<code>/tolak ${aman(chatId)}</code>`)
+  }
+
+  const petunjuk = (chatId: string) => kirimTeks(chatId,
+    'Halo, saya bot Trans-Siber PAS. Agar grup ini menerima laporan harian berita wilayah, '
+    + 'ketik perintah berikut di grup ini, dengan nama wilayah kanwil Anda:\n\n<code>/daftar Jawa Timur</code>\n\n'
+    + 'Singkatan juga dikenali, misalnya Jatim, Sulsel, NTT, Kaltim.')
+
+  let tercatat = 0
+  let terbesar = sejak
+  for (const k of kabar) {
+    terbesar = Math.max(terbesar, Number(k.update_id ?? 0))
+    try {
+      // Bot dimasukkan ke atau dikeluarkan dari grup.
+      const anggota = k.my_chat_member
+      if (anggota?.chat && ['group', 'supergroup'].includes(anggota.chat.type)) {
+        const chatId = String(anggota.chat.id)
+        const status = anggota.new_chat_member?.status
+        if (['member', 'administrator'].includes(status)) {
+          const dikenal = kenaliKanwil(anggota.chat.title ?? '', kanwil)
+          if (dikenal) { await catatGrup(chatId, anggota.chat.title ?? chatId, dikenal); tercatat += 1 }
+          else await petunjuk(chatId)
+        } else if (['left', 'kicked'].includes(status)) {
+          await keDb(`notifikasi_rute?chat_id=eq.${encodeURIComponent(chatId)}&tingkat=eq.kanwil`, {
+            method: 'PATCH', body: JSON.stringify({ aktif: false, keterangan: `Bot dikeluarkan dari grup "${anggota.chat.title ?? chatId}"`, updated_at: new Date().toISOString() }),
+          })
+          await kabariPemilik(`Bot dikeluarkan dari grup <b>${aman(anggota.chat.title ?? chatId)}</b>. Rute grup itu dinonaktifkan.`)
+        }
+        continue
+      }
+
+      const pesan = k.message
+      if (!pesan?.chat) continue
+      const chatId = String(pesan.chat.id)
+
+      // Grup naik menjadi supergrup: chat_id lama diganti yang baru.
+      if (pesan.migrate_to_chat_id) {
+        const baru = String(pesan.migrate_to_chat_id)
+        await keDb(`notifikasi_rute?chat_id=eq.${encodeURIComponent(chatId)}`, {
+          method: 'PATCH', body: JSON.stringify({ chat_id: baru, updated_at: new Date().toISOString() }),
+        })
+        await keDb(`telegram_targets?chat_id=eq.${encodeURIComponent(chatId)}`, {
+          method: 'PATCH', body: JSON.stringify({ chat_id: baru, updated_at: new Date().toISOString() }),
+        }).catch(() => null)
+        continue
+      }
+
+      const teks = String(pesan.text ?? '').trim()
+      const perintah = teks.split(/\s+/)[0].toLowerCase().replace(/@.*$/, '')
+      const sisa = teks.slice(teks.split(/\s+/)[0].length).trim()
+
+      if (['group', 'supergroup'].includes(pesan.chat.type) && perintah === '/daftar') {
+        const dikenal = kenaliKanwil(sisa || pesan.chat.title || '', kanwil)
+        if (dikenal) { await catatGrup(chatId, pesan.chat.title ?? chatId, dikenal); tercatat += 1 }
+        else await petunjuk(chatId)
+        continue
+      }
+
+      if (pesan.chat.type === 'private' && chatPemilik.has(chatId) && ['/setujui', '/tolak'].includes(perintah)) {
+        const sasaran = sisa.split(/\s+/)[0]
+        if (!sasaran) { await kirimTeks(chatId, 'Sertakan chat_id grupnya, misalnya <code>/setujui -1001234567890</code>.'); continue }
+        const rute = await keDb(`notifikasi_rute?chat_id=eq.${encodeURIComponent(sasaran)}&tingkat=eq.kanwil&select=id,kanwil`)
+        if (!rute?.length) { await kirimTeks(chatId, `Grup <code>${aman(sasaran)}</code> tidak ditemukan di daftar.`); continue }
+        const setuju = perintah === '/setujui'
+        await keDb(`notifikasi_rute?id=eq.${rute[0].id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            aktif: setuju,
+            keterangan: setuju ? `Disetujui pemilik sistem lewat Telegram ${new Date().toISOString().slice(0, 10)}` : 'Ditolak pemilik sistem',
+            updated_at: new Date().toISOString(),
+          }),
+        })
+        await kirimTeks(chatId, setuju
+          ? `Grup <b>${aman(rute[0].kanwil)}</b> aktif. Laporan harian wilayah dikirim mulai besok pagi 05.30 WIB.`
+          : `Permintaan grup <code>${aman(sasaran)}</code> ditolak.`)
+        if (setuju) {
+          await kirimTeks(sasaran, `Grup ini sudah disetujui sebagai grup <b>${aman(rute[0].kanwil)}</b>. `
+            + 'Laporan harian berita wilayah (PDF) akan dikirim setiap pagi pukul 05.30 WIB.')
+        }
+      }
+    } catch (galat) {
+      console.error('Kabar Telegram gagal diproses:', String((galat as Error)?.message ?? galat))
+    }
+  }
+
+  await keDb('telegram_kursor', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ nama: namaBot, nilai: terbesar, diperbarui: new Date().toISOString() }),
+  })
+  return { dibaca: kabar.length, tercatat, bot: saya?.username ?? null }
+}
+
 Deno.serve(async (permintaan) => {
   if (permintaan.method === 'OPTIONS') return new Response('ok', { headers: kepalaCors })
   if (permintaan.method !== 'POST') return jawab({ galat: 'Hanya menerima POST.' }, 405)
@@ -626,6 +816,10 @@ Deno.serve(async (permintaan) => {
        tidak terjangkau tidak didaftarkan, sebab rute yang tercatat tetapi
        tidak pernah sampai lebih buruk daripada rute yang tidak ada.
     */
+    if (aksi === 'daftar_otomatis') {
+      return jawab({ ok: true, ...(await prosesPendaftaran(kunciBot, pilihanBot.nama)) })
+    }
+
     if (aksi === 'daftarkan_rute') {
       const chatId = String(badan.chat_id ?? '').trim()
       const kanwil = String(badan.kanwil ?? '').trim()

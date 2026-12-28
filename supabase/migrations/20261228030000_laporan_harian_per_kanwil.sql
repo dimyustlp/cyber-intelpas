@@ -14,12 +14,19 @@
 -- wilayah yang lambat tidak menghabiskan batas waktu wilayah lain.
 -- =============================================================================
 
+drop function if exists public.kirim_laporan_kanwil(text, text, text, date, boolean);
+
+-- p_rincian dan p_nasional boleh diisi pemanggil yang sudah menghitungnya:
+-- keduanya bahan nasional yang sama untuk semua kanwil, dan menghitungnya
+-- ulang 33 kali memakan sekitar setengah menit per wilayah.
 create or replace function public.kirim_laporan_kanwil(
-  p_kanwil  text,
-  p_chat_id text,
-  p_jenis   text    default 'harian',
-  p_tanggal date    default null,
-  p_kirim   boolean default true
+  p_kanwil   text,
+  p_chat_id  text,
+  p_jenis    text    default 'harian',
+  p_tanggal  date    default null,
+  p_kirim    boolean default true,
+  p_rincian  jsonb   default null,
+  p_nasional jsonb   default null
 )
 returns bigint
 language plpgsql
@@ -100,7 +107,7 @@ begin
 
   -- Rincian negatif nasional, disaring ke wilayah ini.
   with semua as (
-    select public.rincian_negatif_laporan(v_awal, v_hari, 2000) r
+    select coalesce(p_rincian, public.rincian_negatif_laporan(v_awal, v_hari, 2000)) r
   ), pilih as (
     select e from semua, jsonb_array_elements(r -> 'publikasi') e where e ->> 'kanwil' = p_kanwil
   )
@@ -112,7 +119,7 @@ begin
            'publikasi', coalesce((select jsonb_agg(e) from pilih), '[]'::jsonb))
     into v_rinci;
 
-  v_nas := public.snapshot_laporan(v_awal, v_hari) -> 'ikhtisar';
+  v_nas := coalesce(p_nasional, public.snapshot_laporan(v_awal, v_hari) -> 'ikhtisar');
 
   v_pesan := format(E'<b>Laporan %s Wilayah</b>\n%s\n%s\n\n'
                     '<b>Wilayah:</b> %s publikasi, %s negatif (kritis %s, tinggi %s)\n'
@@ -145,7 +152,7 @@ begin
 end;
 $$;
 
-revoke all on function public.kirim_laporan_kanwil(text, text, text, date, boolean) from public, anon, authenticated;
+revoke all on function public.kirim_laporan_kanwil(text, text, text, date, boolean, jsonb, jsonb) from public, anon, authenticated;
 
 -- Satu pemanggil untuk penjadwal: laporan nasional ke grup pusat, lalu satu
 -- laporan wilayah untuk setiap grup kanwil aktif.
@@ -155,13 +162,23 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
-declare r record; v_n integer := 0;
+declare
+  r record;
+  v_n integer := 0;
+  v_hari date := (now() at time zone 'Asia/Jakarta')::date - 1;
+  v_awal date := case when p_jenis = 'mingguan' then v_hari - 6 else v_hari end;
+  v_rincian jsonb;
+  v_nasional jsonb;
 begin
   perform public.kirim_laporan_berkala(p_jenis);
   v_n := 1;
+  if exists (select 1 from public.notifikasi_rute where aktif and tingkat = 'kanwil') then
+    v_rincian  := public.rincian_negatif_laporan(v_awal, v_hari, 2000);
+    v_nasional := public.snapshot_laporan(v_awal, v_hari) -> 'ikhtisar';
+  end if;
   for r in select distinct kanwil, chat_id from public.notifikasi_rute
             where aktif and tingkat = 'kanwil' and kanwil is not null and chat_id is not null loop
-    perform public.kirim_laporan_kanwil(r.kanwil, r.chat_id, p_jenis);
+    perform public.kirim_laporan_kanwil(r.kanwil, r.chat_id, p_jenis, null, true, v_rincian, v_nasional);
     v_n := v_n + 1;
   end loop;
   return v_n;

@@ -519,16 +519,18 @@ async function prosesPendaftaran(kunciBot: string, namaBot: string) {
     }
     if (sudah?.length) await keDb(`notifikasi_rute?id=eq.${sudah[0].id}`, { method: 'PATCH', body: JSON.stringify(isi) })
     else await keDb('notifikasi_rute', { method: 'POST', body: JSON.stringify(isi) })
+    const subjek = chatId.startsWith('-') ? 'Grup ini' : 'Chat ini'
     if (aktifLama) {
-      await kirimTeks(chatId, `Grup ini sudah aktif sebagai grup <b>${aman(k.nama)}</b>.`)
+      await kirimTeks(chatId, `${subjek} sudah aktif sebagai penerima laporan <b>${aman(k.nama)}</b>.`)
       return
     }
     await kirimTeks(chatId,
-      `Grup ini tercatat sebagai grup <b>${aman(k.nama)}</b> dan menunggu persetujuan admin pusat Trans-Siber PAS. `
+      `${subjek} tercatat sebagai penerima laporan <b>${aman(k.nama)}</b> dan menunggu persetujuan admin pusat Trans-Siber PAS. `
       + 'Setelah disetujui, laporan harian berita wilayah (PDF) dikirim ke sini setiap pagi pukul 05.30 WIB.')
     await kabariPemilik(
       `<b>Permintaan grup kanwil baru</b>\nGrup: ${aman(judul)}\nWilayah: ${aman(k.nama)}\nchat_id: <code>${aman(chatId)}</code>\n\n`
-      + `Setujui dengan membalas:\n<code>/setujui ${aman(chatId)}</code>\nTolak:\n<code>/tolak ${aman(chatId)}</code>`)
+      + `Setujui dengan membalas:\n<code>/setujui ${aman(chatId)}</code>\nTolak:\n<code>/tolak ${aman(chatId)}</code>\n`
+      + 'Setujui semua yang menunggu sekaligus:\n<code>/setujui semua</code>')
   }
 
   const petunjuk = (chatId: string) => kirimTeks(chatId,
@@ -586,6 +588,41 @@ async function prosesPendaftaran(kunciBot: string, namaBot: string) {
         continue
       }
 
+      // Operator kanwil tanpa grup: cukup membuka tautan t.me/<bot>?start=<wilayah>
+      // (Telegram mengirimkannya sebagai "/start jawa_timur") atau mengetik
+      // "/daftar Jawa Timur" di chat pribadi dengan bot. Laporan wilayah lalu
+      // dikirim ke chat pribadinya, setelah disetujui pemilik sistem.
+      if (pesan.chat.type === 'private' && !chatPemilik.has(chatId) && ['/start', '/daftar'].includes(perintah)) {
+        const nama = [pesan.from?.first_name, pesan.from?.last_name].filter(Boolean).join(' ')
+          || (pesan.from?.username ? `@${pesan.from.username}` : chatId)
+        const dikenal = kenaliKanwil(sisa.replace(/[_-]+/g, ' '), kanwil)
+        if (dikenal) { await catatGrup(chatId, `Chat pribadi ${nama}`, dikenal); tercatat += 1 }
+        else {
+          await kirimTeks(chatId,
+            'Halo, saya bot Trans-Siber PAS. Agar Anda menerima laporan harian berita wilayah, '
+            + 'ketik perintah berikut dengan nama wilayah kanwil Anda:\n\n<code>/daftar Jawa Timur</code>\n\n'
+            + 'Singkatan juga dikenali, misalnya Jatim, Sulsel, NTT, Kaltim.')
+        }
+        continue
+      }
+
+      // "/setujui semua": seluruh permintaan yang menunggu disetujui sekaligus.
+      if (pesan.chat.type === 'private' && chatPemilik.has(chatId) && perintah === '/setujui' && /^semua\b/i.test(sisa)) {
+        const menunggu = await keDb('notifikasi_rute?tingkat=eq.kanwil&aktif=is.false&keterangan=ilike.*menunggu*&select=id,kanwil,chat_id') ?? []
+        for (const r of menunggu) {
+          await keDb(`notifikasi_rute?id=eq.${r.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ aktif: true, keterangan: `Disetujui pemilik sistem lewat Telegram ${new Date().toISOString().slice(0, 10)}`, updated_at: new Date().toISOString() }),
+          })
+          await kirimTeks(String(r.chat_id), `Sudah disetujui sebagai penerima laporan <b>${aman(r.kanwil)}</b>. `
+            + 'Laporan harian berita wilayah (PDF) akan dikirim setiap pagi pukul 05.30 WIB.')
+        }
+        await kirimTeks(chatId, menunggu.length
+          ? `${menunggu.length} permintaan disetujui:\n${menunggu.map((r: any) => `• ${aman(r.kanwil)}`).join('\n')}`
+          : 'Tidak ada permintaan yang menunggu persetujuan.')
+        continue
+      }
+
       if (pesan.chat.type === 'private' && chatPemilik.has(chatId) && ['/setujui', '/tolak'].includes(perintah)) {
         const sasaran = sisa.split(/\s+/)[0]
         if (!sasaran) { await kirimTeks(chatId, 'Sertakan chat_id grupnya, misalnya <code>/setujui -1001234567890</code>.'); continue }
@@ -604,7 +641,7 @@ async function prosesPendaftaran(kunciBot: string, namaBot: string) {
           ? `Grup <b>${aman(rute[0].kanwil)}</b> aktif. Laporan harian wilayah dikirim mulai besok pagi 05.30 WIB.`
           : `Permintaan grup <code>${aman(sasaran)}</code> ditolak.`)
         if (setuju) {
-          await kirimTeks(sasaran, `Grup ini sudah disetujui sebagai grup <b>${aman(rute[0].kanwil)}</b>. `
+          await kirimTeks(sasaran, `Sudah disetujui sebagai penerima laporan <b>${aman(rute[0].kanwil)}</b>. `
             + 'Laporan harian berita wilayah (PDF) akan dikirim setiap pagi pukul 05.30 WIB.')
         }
       }

@@ -81,7 +81,16 @@ export function pesanRamah(galat) {
   }
   if (galat.rinci?.code === '23505') return 'Data dengan penanda yang sama sudah tersimpan.'
   if (galat.rinci?.code === '23503') return 'Data yang dirujuk tidak ditemukan.'
-  if (galat.status === 0) return 'Tidak dapat menghubungi peladen. Periksa sambungan jaringan.'
+  if (galat.status === 0) {
+    // Perangkat tersambung internet tetapi peladen tidak menjawab: masalahnya
+    // di sisi server (mis. basis data dijeda), bukan di sinyal pengguna.
+    // Pesan lama selalu menyuruh memeriksa jaringan, dan pengguna yang
+    // sinyalnya penuh dibuat bingung (29 Desember 2026).
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      return 'Internet Anda tersambung, tetapi server Trans-Siber PAS sedang tidak menjawab. Coba lagi nanti atau hubungi admin pusat.'
+    }
+    return 'Tidak dapat menghubungi peladen. Periksa sambungan jaringan.'
+  }
   return galat.rinci?.message || galat.rinci?.msg || galat.message || 'Terjadi kesalahan pada peladen.'
 }
 

@@ -1101,3 +1101,160 @@ table.tabel tbody tr td:first-child::before {
   */
   .ungkap { opacity: 1 !important; transform: none !important; }
 }
+
+
+/* =========================================================================
+   12. Wajah internasional (29 Desember 2026)
+   =========================================================================
+
+   Permintaan pemilik sistem: tampilan setara aplikasi internasional, dan
+   latar yang tidak lagi terbaca polos. Tiga keputusan:
+
+   1. Bilah atas menjadi kop navy bergaris kontur, menyatu dengan menu samping.
+      Sudut kiri atas layar kini satu bingkai gelap berbentuk L — pola yang
+      dipakai dasbor kelas dunia untuk memisahkan "di mana saya" dari "apa
+      yang saya kerjakan". Isi halaman tetap di atas permukaan terang.
+   2. Latar ruang kerja diberi pola titik halus dan cahaya yang lebih jelas.
+      Sebelumnya lapisan ambien nyaris tak terlihat di tampilan terang.
+   3. Kartu dan ubin diberi kedalaman: bayangan berlapis, tepi atas berkilau,
+      dan sedikit tembus pandang sehingga latar ikut terasa di belakangnya.
+
+   Ditulis di berkas yang dimuat paling akhir supaya tidak ada aturan lain
+   yang menimpanya; tidak ada satu pun aturan tata letak yang diubah.
+*/
+
+:root {
+  --pola-kontur: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' viewBox='0 0 520 520' fill='none' stroke='%23000' stroke-width='1.1'%3E%3Cpath d='M-20 80 C 80 40, 160 120, 260 90 S 440 30, 540 70'/%3E%3Cpath d='M-20 120 C 70 90, 170 170, 270 135 S 450 80, 540 115'/%3E%3Cpath d='M-20 165 C 90 140, 180 215, 280 180 S 430 130, 540 160'/%3E%3Cpath d='M-20 250 C 60 220, 140 300, 230 265 S 400 210, 540 245'/%3E%3Cpath d='M-20 295 C 70 270, 150 345, 245 310 S 420 255, 540 290'/%3E%3Cpath d='M-20 385 C 100 350, 200 430, 300 395 S 460 340, 540 380'/%3E%3Cpath d='M-20 430 C 90 400, 210 475, 310 440 S 470 390, 540 425'/%3E%3Cellipse cx='370' cy='215' rx='46' ry='22'/%3E%3Cellipse cx='370' cy='215' rx='24' ry='11'/%3E%3Cellipse cx='120' cy='360' rx='38' ry='18'/%3E%3C/svg%3E");
+  --pola-titik: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='1.5' cy='1.5' r='1.1' fill='%23000'/%3E%3C/svg%3E");
+  --kop-latar: radial-gradient(120% 180% at 100% 0%, rgba(200, 154, 52, 0.22) 0%, transparent 42%),
+               radial-gradient(90% 160% at 0% 100%, rgba(59, 118, 196, 0.35) 0%, transparent 55%),
+               linear-gradient(100deg, #0B2147 0%, #12305E 48%, #173E77 100%);
+  --kop-tinta: #FFFFFF;
+  --kop-tinta-2: rgba(214, 227, 244, 0.78);
+  --kop-garis: rgba(255, 255, 255, 0.14);
+  --kop-isi: rgba(255, 255, 255, 0.08);
+  --ruang-titik: rgba(15, 44, 85, 0.20);
+  --kartu-kaca: rgba(255, 255, 255, 0.90);
+  --kartu-bayang: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 1px 2px rgba(15, 30, 60, 0.06),
+                  0 6px 18px -6px rgba(15, 44, 85, 0.14), 0 18px 40px -24px rgba(15, 44, 85, 0.22);
+  --kartu-bayang-naik: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 2px 4px rgba(15, 30, 60, 0.07),
+                       0 12px 28px -8px rgba(15, 44, 85, 0.20), 0 28px 56px -28px rgba(15, 44, 85, 0.28);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="terang"]) {
+    --kop-latar: radial-gradient(120% 180% at 100% 0%, rgba(200, 154, 52, 0.16) 0%, transparent 42%),
+                 radial-gradient(90% 160% at 0% 100%, rgba(46, 107, 196, 0.30) 0%, transparent 55%),
+                 linear-gradient(100deg, #081530 0%, #0C1F40 50%, #112A55 100%);
+    --ruang-titik: rgba(150, 185, 235, 0.12);
+    --kartu-kaca: rgba(19, 28, 43, 0.88);
+    --kartu-bayang: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 30px -12px rgba(0, 0, 0, 0.6);
+    --kartu-bayang-naik: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 2px 6px rgba(0, 0, 0, 0.5), 0 18px 40px -14px rgba(0, 0, 0, 0.7);
+  }
+}
+:root[data-tema="gelap"] {
+  --kop-latar: radial-gradient(120% 180% at 100% 0%, rgba(200, 154, 52, 0.16) 0%, transparent 42%),
+               radial-gradient(90% 160% at 0% 100%, rgba(46, 107, 196, 0.30) 0%, transparent 55%),
+               linear-gradient(100deg, #081530 0%, #0C1F40 50%, #112A55 100%);
+  --ruang-titik: rgba(150, 185, 235, 0.12);
+  --kartu-kaca: rgba(19, 28, 43, 0.88);
+  --kartu-bayang: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 30px -12px rgba(0, 0, 0, 0.6);
+  --kartu-bayang-naik: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 2px 6px rgba(0, 0, 0, 0.5), 0 18px 40px -14px rgba(0, 0, 0, 0.7);
+}
+
+/* ---------------------------------------------------------------- Kop navy */
+.bilah {
+  background: var(--kop-latar);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 1px 0 rgba(200, 154, 52, 0.35), 0 10px 24px -14px rgba(8, 21, 48, 0.55);
+  color: var(--kop-tinta);
+  isolation: isolate;
+  overflow: hidden;
+}
+.bilah::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: rgba(255, 255, 255, 0.16);
+  -webkit-mask-image: var(--pola-kontur), linear-gradient(90deg, transparent 0%, #000 35%, #000 100%);
+  mask-image: var(--pola-kontur), linear-gradient(90deg, transparent 0%, #000 35%, #000 100%);
+  -webkit-mask-size: 520px 520px, 100% 100%;
+  mask-size: 520px 520px, 100% 100%;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  pointer-events: none;
+}
+.bilah-judul { color: var(--kop-tinta); font-size: 17px; letter-spacing: -0.02em; }
+.bilah-sub { color: var(--kop-tinta-2); }
+.bilah .tbl.ikon, .bilah .tbl.ikon.samar { color: var(--kop-tinta-2); background: transparent; border-color: transparent; }
+.bilah .tbl.ikon:hover { color: #fff; background: var(--kop-isi); }
+.bilah .cari-pemicu {
+  background: var(--kop-isi);
+  border-color: var(--kop-garis);
+  color: var(--kop-tinta-2);
+}
+.bilah .cari-pemicu:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.28); color: #fff; }
+.bilah .cari-pemicu kbd { background: rgba(255, 255, 255, 0.10); color: var(--kop-tinta-2); border-color: transparent; box-shadow: none; }
+.bilah .keping[data-nada="sedang"] { background: rgba(200, 154, 52, 0.22); color: #F4DEA6; border-color: rgba(200, 154, 52, 0.45); }
+
+/* ------------------------------------------------------ Ruang kerja bertekstur */
+.kolom-utama { position: relative; isolation: isolate; }
+/* Pola titik hidup di lapisan ambien (index.html), bukan di kolom utama:
+   ::before kolom utama sudah dipakai pita ruang wilayah dan ruang unit. */
+.ambien-titik {
+  position: absolute;
+  inset: 0;
+  background-color: var(--ruang-titik);
+  -webkit-mask-image: var(--pola-titik), radial-gradient(ellipse 90% 80% at 60% 20%, #000 0%, rgba(0,0,0,0.45) 60%, rgba(0,0,0,0.2) 100%);
+  mask-image: var(--pola-titik), radial-gradient(ellipse 90% 80% at 60% 20%, #000 0%, rgba(0,0,0,0.45) 60%, rgba(0,0,0,0.2) 100%);
+  -webkit-mask-size: 22px 22px, 100% 100%;
+  mask-size: 22px 22px, 100% 100%;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+/* Selendang cahaya di bawah kop: peralihan lembut dari navy ke ruang terang. */
+.kolom-utama::after {
+  content: '';
+  position: absolute;
+  top: var(--topbar);
+  left: 0;
+  right: 0;
+  height: 220px;
+  z-index: -1;
+  background: radial-gradient(70% 100% at 70% 0%, rgba(29, 78, 143, 0.14), transparent 70%),
+              radial-gradient(40% 80% at 10% 0%, rgba(200, 154, 52, 0.10), transparent 70%);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------- Kartu & ubin */
+.kartu {
+  background: var(--kartu-kaca);
+  box-shadow: var(--kartu-bayang);
+  border-color: color-mix(in srgb, var(--line-2) 80%, transparent);
+  transition: box-shadow 220ms var(--k-tegas, ease), transform 220ms var(--k-tegas, ease), border-color 220ms ease;
+}
+@media (hover: hover) {
+  .kartu:hover { box-shadow: var(--kartu-bayang-naik); }
+}
+.kartu-kop h2, .kartu-kop h3 { letter-spacing: -0.022em; }
+
+.ubin {
+  background:
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--nada, var(--accent-2)) 9%, transparent) 0%, transparent 55%),
+    var(--kartu-kaca);
+  box-shadow: var(--kartu-bayang);
+  border-color: color-mix(in srgb, var(--line-2) 80%, transparent);
+  transition: box-shadow 220ms ease, transform 220ms ease;
+}
+@media (hover: hover) {
+  .ubin:hover { box-shadow: var(--kartu-bayang-naik); transform: translateY(-1px); }
+}
+.ubin::before {
+  width: 3px;
+  background: linear-gradient(180deg, var(--nada, var(--accent-2)), color-mix(in srgb, var(--nada, var(--accent-2)) 25%, transparent));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kartu, .ubin { transition: none; }
+  .ubin:hover { transform: none; }
+}
